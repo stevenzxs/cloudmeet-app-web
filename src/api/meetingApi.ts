@@ -1,4 +1,4 @@
-import { addScheduled, getCreatorRecoveryKey, getMeetingCredentials, removeCreatorRecoveryKey, saveCreatorRecoveryKey, saveMeetingCredentials, listScheduled, removeScheduled, replaceScheduled, type ScheduledMeeting } from '../stores/meeting'
+import { addScheduled, getCreatorRecoveryKey, getMeetingCredentials, removeCreatorRecoveryKey, saveCreatorRecoveryKey, saveMeetingCredentials, removeScheduled, replaceScheduled, type ScheduledMeeting } from '../stores/meeting'
 import { del, get, post, put } from './request'
 
 type MeetingStatus = 'SCHEDULED' | 'RUNNING' | 'ENDED' | 'CANCELLED'
@@ -110,9 +110,8 @@ export async function fetchScheduledMeetings(creatorId?: string | string[]): Pro
     replaceScheduled(meetings)
     return meetings
   } catch (error) {
-    console.warn('读取服务端会议失败，使用浏览器缓存兜底', error)
-    const cached = listScheduled()
-    return creatorIds.length ? cached.filter((meeting) => creatorIds.includes(meeting.creatorId ?? '')) : cached
+    console.warn('读取服务端会议失败，拒绝使用本地缓存授权', error)
+    throw error
   }
 }
 
@@ -128,17 +127,15 @@ export async function fetchMeetingHistory(creatorId?: string | string[]): Promis
       .filter(isHistoricalMeeting)
       .sort((a, b) => b.startTime - a.startTime)
   } catch (error) {
-    console.warn('读取服务端历史会议失败', error)
-    return []
+    console.warn('读取服务端历史会议失败，拒绝显示未经确认的本地记录', error)
+    throw error
   }
 }
 
 /** 保存预定会议到服务端，同时写入浏览器缓存以保留当前页面的主持人快捷入口。 */
 export async function saveScheduledMeeting(meeting: ScheduledMeeting): Promise<void> {
-  addScheduled(meeting)
   const recoveryKey = creatorRecoveryKey(meeting.roomName)
-  try {
-    const record = await post<DesktopMeetingRecord>('/open/desktop/meetings/schedule', {
+  const record = await post<DesktopMeetingRecord>('/open/desktop/meetings/schedule', {
       roomName: meeting.roomName,
       subject: meeting.subject,
       password: meeting.password,
@@ -149,26 +146,19 @@ export async function saveScheduledMeeting(meeting: ScheduledMeeting): Promise<v
       scheduledStartTime: new Date(`${meeting.date}T${meeting.time}`).toISOString(),
       durationMinutes: meeting.durationMin,
     })
-    addScheduled(toScheduledMeeting(record))
-  } catch (error) {
-    console.warn('保存服务端预定会议失败，已保留浏览器缓存', error)
-  }
+  addScheduled(toScheduledMeeting(record))
 }
 
 /** 创建即时会议也写入 SQLite，后续后台和首页都能看到真实创建记录。 */
 export async function createInstantMeeting(payload: InstantMeetingPayload): Promise<void> {
-  saveMeetingCredentials(payload.roomName, payload)
   const recoveryKey = creatorRecoveryKey(payload.roomName)
-  try {
-    await post<DesktopMeetingRecord>('/open/desktop/meetings', {
+  await post<DesktopMeetingRecord>('/open/desktop/meetings', {
       ...payload,
       creatorRecoveryKey: recoveryKey,
       subject: payload.subject || '我的会议',
       durationMinutes: 60 * 24, // 1 天，避免服务端过期
     })
-  } catch (error) {
-    console.warn('保存服务端即时会议失败，继续使用当前会话入会', error)
-  }
+  saveMeetingCredentials(payload.roomName, payload)
 }
 
 /** 加入会议前由服务端统一校验存在性、结束时间和会议密码，校验通过后才允许打开会议窗口。 */

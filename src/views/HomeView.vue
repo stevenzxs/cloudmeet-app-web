@@ -12,8 +12,10 @@ import { cancelScheduledMeeting, createInstantMeeting, fetchScheduledMeetings, s
 import { generateHostKey } from '../utils/hostKey'
 import { JITSI_SERVER, PREJOIN_ENABLED, buildInviteText, formatMeetingId, sanitizeMeetingId } from '../utils/jitsi'
 import { getCreatorIds, getUser } from '../stores/user'
+import { useAuthStore } from '../stores/auth'
 
 const router = useRouter()
+const auth = useAuthStore()
 
 const currentUser = getUser()
 
@@ -24,20 +26,28 @@ const quickId = ref('')
 // 快速加入时预填到"加入会议"窗口的会议号（prejoin 关闭时昵称必填，先转去填昵称+密码）
 const joinInitRoom = ref('')
 // 我的预定列表（localStorage），只展示当前用户创建的会议
-const scheduled = ref<ScheduledMeeting[]>(
-  currentUser ? listScheduled().filter((m) => getCreatorIds(currentUser).includes(m.creatorId ?? '')) : [],
-)
+const scheduled = ref<ScheduledMeeting[]>([])
+const meetingLoadError = ref('')
 const copiedRoom = ref('')
 let copyTimer: number | undefined
 // 取消预定确认框：点"取消会议"时弹出（替代原生 confirm）
 const confirmTarget = ref<ScheduledMeeting | null>(null)
 
-/** 从服务端刷新预定会议；后端不可用时 meetingApi 会回退到本机缓存 */
+/** 从服务端刷新预定会议；授权或网络失败时清空列表并提示重试。 */
 async function refreshScheduled(): Promise<void> {
-  scheduled.value = await fetchScheduledMeetings(getCreatorIds(currentUser))
+  try {
+    scheduled.value = await fetchScheduledMeetings(getCreatorIds(currentUser))
+    meetingLoadError.value = ''
+  } catch (error) {
+    scheduled.value = []
+    meetingLoadError.value = error instanceof Error ? error.message : '会议列表暂时不可用，请重新登录后重试'
+  }
 }
 
 onMounted(() => {
+  void auth.refreshCurrentUser().then((profile) => {
+    if (!profile) void router.replace('/login')
+  })
   void refreshScheduled()
 })
 
@@ -302,7 +312,8 @@ const metrics = [
         </ul>
       </section>
 
-      <section class="hero__panel">
+    <p v-if="meetingLoadError" class="meeting-load-error" role="alert">{{ meetingLoadError }}</p>
+    <section class="hero__panel">
         <div class="orbit orbit--outer"></div>
         <div class="orbit orbit--inner"></div>
         <div class="quick-card">

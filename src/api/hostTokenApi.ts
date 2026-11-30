@@ -16,17 +16,13 @@ export async function fetchHostToken(
   hostKey: string,
   displayName: string,
   _expiresAt?: number,
-): Promise<string | null> {
+): Promise<string> {
   const key = hostKey.trim();
-  if (!HOST_KEY_RE.test(key)) return null;
-  try {
-    const data = await post<HostTokenResponse>(`/open/desktop/meetings/${roomName}/host-token`, {
+  if (!HOST_KEY_RE.test(key)) throw new Error('主持人密钥格式无效')
+  const data = await post<HostTokenResponse>(`/open/desktop/meetings/${roomName}/host-token`, {
       hostKey: key,
       displayName: displayName || '主持人',
     });
-    return data.token || null;
-  } catch (error) {
-    console.warn('申请主持人令牌失败', error);
-    return null;
-  }
+  if (!data.token) throw new Error('服务端未返回主持人令牌')
+  return data.token
 }

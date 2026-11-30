@@ -13,6 +13,7 @@ import type { JoinMeetingCheckResult, MeetingHistoryItem } from '../api/meetingA
 import { generateHostKey } from '../utils/hostKey'
 import { PREJOIN_ENABLED, buildInviteText, formatMeetingId, sanitizeMeetingId } from '../utils/jitsi'
 import { getCreatorIds, getUser, inDesktopShell, onDesktopUser, requestDesktopUser, saveUserToDesktop, syncLocalUserToDesktop } from '../stores/user'
+import { useAuthStore } from '../stores/auth'
 import type { CloudMeetUser } from '../stores/user'
 import { onDesktopServer, requestDesktopServer } from '../stores/server'
 import type { CloudMeetServer } from '../stores/server'
@@ -30,6 +31,7 @@ import { getCurrentTheme, onThemeChange } from '../utils/theme'
 import { getMeetingEndedNoticeKey, parseMeetingEndedNotice, type MeetingEndedNotice } from '../utils/meetingNotice'
 
 const router = useRouter()
+const auth = useAuthStore()
 
 const currentUser = ref<CloudMeetUser | null>(getUser())
 const showUserDialog = ref(false)
@@ -71,10 +73,9 @@ const quickId = ref('')
 const joinInitRoom = ref('')
 const joinChecking = ref(false)
 const joinPromptMessage = ref('')
-const scheduled = ref<ScheduledMeeting[]>(
-  currentUser.value ? listScheduled().filter((m) => getCreatorIds(currentUser.value).includes(m.creatorId ?? '')) : [],
-)
+const scheduled = ref<ScheduledMeeting[]>([])
 const historyMeetings = ref<MeetingHistoryItem[]>([])
+const meetingLoadError = ref('')
 const agendaView = ref<'scheduled' | 'history'>('scheduled')
 const copiedRoom = ref('')
 const confirmTarget = ref<ScheduledMeeting | null>(null)
@@ -163,14 +164,25 @@ async function onCreate(payload: { roomName: string; subject: string; password: 
   })
 }
 
-/** 桌面首页启动时优先从服务端读取当前用户预定数据，失败时使用浏览器缓存兜底 */
+/** 桌面首页只展示服务端确认的预定会议；失败时清空以避免本地缓存授权。 */
 async function refreshScheduled(): Promise<void> {
-  scheduled.value = await fetchScheduledMeetings(getCreatorIds(currentUser.value))
+  try {
+    scheduled.value = await fetchScheduledMeetings(getCreatorIds(currentUser.value))
+    meetingLoadError.value = ''
+  } catch (error) {
+    scheduled.value = []
+    meetingLoadError.value = error instanceof Error ? error.message : '会议列表暂时不可用，请重新登录后重试'
+  }
 }
 
 /** 历史会议复用服务端 meeting 表，展示当前用户创建过的快速会议和预定会议。 */
 async function refreshMeetingHistory(): Promise<void> {
-  historyMeetings.value = await fetchMeetingHistory(getCreatorIds(currentUser.value))
+  try {
+    historyMeetings.value = await fetchMeetingHistory(getCreatorIds(currentUser.value))
+  } catch (error) {
+    historyMeetings.value = []
+    meetingLoadError.value = error instanceof Error ? error.message : '历史会议暂时不可用，请重新登录后重试'
+  }
 }
 
 /** 用户信息变更后同时刷新右侧两个列表，避免短 ID 迁移后列表不同步。 */
@@ -327,6 +339,9 @@ function handleMeetingEndedNotice(event: StorageEvent): void {
 }
 
 onMounted(() => {
+  void auth.refreshCurrentUser().then((profile) => {
+    if (!profile) void router.replace('/login')
+  })
   window.addEventListener('storage', handleMeetingEndedNotice)
   try {
     // 首页可能在会议窗口关闭后才完成挂载，因此还要主动读取一次共享通知。
@@ -794,6 +809,7 @@ function getHistoryStatus(m: MeetingHistoryItem): { label: string; tone: 'live' 
         </div>
       </section>
 
+      <p v-if="meetingLoadError" class="meeting-load-error" role="alert">{{ meetingLoadError }}</p>
       <section class="agenda-panel" aria-label="我的预定会议">
         <header class="agenda-head">
           <div>

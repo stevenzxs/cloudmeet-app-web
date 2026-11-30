@@ -6,7 +6,6 @@ const SUCCESS_CODE = 200
 const REPEAT_SUBMIT_INTERVAL = 1000
 const REPEAT_SUBMIT_MAX_SIZE = 5 * 1024 * 1024
 const REPEAT_SUBMIT_KEY = 'cloudmeet_repeat_submit'
-const TOKEN_STORAGE_KEY = 'cloudmeet_token'
 
 type ApiEnvelope<T> = {
   code?: number
@@ -41,17 +40,27 @@ function buildApiBaseUrl(): string | undefined {
 const service = axios.create({
   baseURL: buildApiBaseUrl(),
   timeout: 10000,
+  withCredentials: true,
 })
 
-axios.defaults.headers.common['Content-Type'] = 'application/json;charset=utf-8'
+let csrfToken: string | null = null
+let csrfTokenRequest: Promise<string> | null = null
 
-/**
- * 读取本地 token。
- * 当前会议系统暂未接入登录，先集中预留读取位置，后续只需要在这里对齐登录模块即可。
- */
-function getToken(): string {
-  return localStorage.getItem(TOKEN_STORAGE_KEY) || sessionStorage.getItem(TOKEN_STORAGE_KEY) || ''
+function getCsrfToken(): Promise<string> {
+  if (csrfToken) return Promise.resolve(csrfToken)
+  if (!csrfTokenRequest) {
+    csrfTokenRequest = service.get<{ token: string }>('/auth/csrf')
+      .then(response => {
+        csrfToken = response.data.token
+        if (!csrfToken) throw new Error('服务端未返回 CSRF token')
+        return csrfToken
+      })
+      .finally(() => { csrfTokenRequest = null })
+  }
+  return csrfTokenRequest
 }
+
+axios.defaults.headers.common['Content-Type'] = 'application/json;charset=utf-8'
 
 /** 将 GET 参数拼到 URL 上，兼容后端网关对 query string 的直接解析。 */
 function tansParams(params: Record<string, unknown>): string {
@@ -123,17 +132,19 @@ function isApiEnvelope<T>(data: unknown): data is ApiEnvelope<T> {
 }
 
 service.interceptors.request.use(
-  (config) => {
+  async (config) => {
     const headers = AxiosHeaders.from(config.headers) as RequestHeaders
-    const isToken = headers.isToken === false
     const isRepeatSubmitDisabled = headers.repeatSubmit === false
     config.headers = headers
     headers.delete('isToken')
     headers.delete('repeatSubmit')
 
-    const token = getToken()
-    if (token && !isToken) {
-      headers.set('Authorization', `Bearer ${token}`)
+    if (headers.has('isToken')) headers.delete('isToken')
+
+    if (['post', 'put', 'patch', 'delete'].includes(config.method?.toLowerCase() || '')
+      && config.url !== '/auth/csrf') {
+      const token = await getCsrfToken()
+      headers.set('X-XSRF-TOKEN', token)
     }
 
     if (config.method?.toLowerCase() === 'get' && config.params) {

@@ -1,0 +1,227 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { adminUsersApi, type AdminUser, type AdminUserPage } from '../api/adminUsersApi'
+import type { AccountStatus } from '../api/authApi'
+import { authActions, authProfile } from '../stores/auth'
+
+const router = useRouter()
+const pageSize = 20
+const users = ref<AdminUser[]>([])
+const total = ref(0)
+const page = ref(0)
+const statusFilter = ref<AccountStatus | ''>('')
+const searchInput = ref('')
+const appliedSearch = ref('')
+const loading = ref(false)
+const saving = ref(false)
+const error = ref('')
+const success = ref('')
+const temporaryPassword = ref('')
+const createdAccount = ref('')
+const createForm = ref({ account: '', englishName: '', chineseName: '' })
+let requestSequence = 0
+let disposed = false
+
+const pageCount = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
+const hasPrevious = computed(() => page.value > 0)
+const hasNext = computed(() => page.value + 1 < pageCount.value)
+
+function clearTemporaryPassword(): void {
+  temporaryPassword.value = ''
+  createdAccount.value = ''
+}
+
+onBeforeUnmount(() => {
+  disposed = true
+  requestSequence += 1
+  clearTemporaryPassword()
+})
+
+async function handleAuthorizationFailure(cause: unknown): Promise<boolean> {
+  const message = cause instanceof Error ? cause.message : ''
+  if (!/401|403|无效的会话|管理员/i.test(message)) return false
+  await authActions.refreshCurrentUser()
+  if (authProfile.value?.role !== 'ADMIN') await router.replace({ name: 'home' })
+  return true
+}
+
+async function loadUsers(): Promise<void> {
+  const sequence = ++requestSequence
+  loading.value = true
+  error.value = ''
+  success.value = ''
+  try {
+    const result: AdminUserPage = await adminUsersApi.listUsers({
+      status: statusFilter.value,
+      q: appliedSearch.value,
+      page: page.value,
+      size: pageSize,
+    })
+    if (disposed || sequence !== requestSequence) return
+    users.value = result.users
+    total.value = result.total
+    page.value = result.page
+  } catch (cause) {
+    if (disposed || sequence !== requestSequence) return
+    users.value = []
+    total.value = 0
+    error.value = cause instanceof Error ? cause.message : '用户列表加载失败，请重试'
+    await handleAuthorizationFailure(cause)
+  } finally {
+    if (!disposed && sequence === requestSequence) loading.value = false
+  }
+}
+
+async function searchUsers(): Promise<void> {
+  appliedSearch.value = searchInput.value.trim()
+  page.value = 0
+  await loadUsers()
+}
+
+async function changeStatusFilter(): Promise<void> {
+  page.value = 0
+  await loadUsers()
+}
+
+async function changePage(nextPage: number): Promise<void> {
+  if (nextPage < 0 || nextPage >= pageCount.value || loading.value) return
+  page.value = nextPage
+  await loadUsers()
+}
+
+async function createUser(): Promise<void> {
+  if (saving.value) return
+  saving.value = true
+  error.value = ''
+  success.value = ''
+  clearTemporaryPassword()
+  try {
+    const created = await adminUsersApi.createUser({
+      account: createForm.value.account.trim(),
+      englishName: createForm.value.englishName.trim(),
+      chineseName: createForm.value.chineseName.trim(),
+    })
+    temporaryPassword.value = created.temporaryPassword ?? ''
+    createdAccount.value = created.account
+    createForm.value = { account: '', englishName: '', chineseName: '' }
+    success.value = `已创建账号 ${created.account}`
+    page.value = 0
+    await loadUsers()
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '创建用户失败，请重试'
+    await handleAuthorizationFailure(cause)
+  } finally {
+    saving.value = false
+  }
+}
+
+async function runAction(user: AdminUser, action: 'approve' | 'reject' | 'disable' | 'enable'): Promise<void> {
+  const labels = { approve: '批准', reject: '拒绝', disable: '禁用', enable: '启用' }
+  if (!window.confirm(`确定${labels[action]}账号“${user.account}”吗？`)) return
+  error.value = ''
+  success.value = ''
+  try {
+    await adminUsersApi[`${action}User`](user.id)
+    success.value = `账号 ${user.account} 已${labels[action]}`
+    if (users.value.length === 1 && page.value > 0) page.value -= 1
+    await loadUsers()
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : `${labels[action]}失败，请重试`
+    await handleAuthorizationFailure(cause)
+  }
+}
+
+function statusLabel(status: AccountStatus): string {
+  return ({ PENDING: '待审批', APPROVED: '已批准', REJECTED: '已拒绝', DISABLED: '已禁用' })[status]
+}
+
+watch([statusFilter], () => { void changeStatusFilter() })
+onMounted(async () => {
+  const profile = authProfile.value ?? await authActions.refreshCurrentUser()
+  if (profile?.status !== 'APPROVED' || profile.role !== 'ADMIN') {
+    await router.replace(profile?.status === 'APPROVED' ? { name: 'home' } : { name: 'login' })
+    return
+  }
+  await loadUsers()
+})
+</script>
+
+<template>
+  <main class="admin-shell">
+    <header class="page-header">
+      <div>
+        <p class="eyebrow">CLOUDMEET · ADMINISTRATION</p>
+        <h1>用户管理</h1>
+        <p class="intro">审核注册申请，管理会议平台账号。</p>
+      </div>
+      <RouterLink class="back-link" to="/">返回会议首页</RouterLink>
+    </header>
+
+    <section class="panel create-panel" aria-labelledby="create-title">
+      <div class="section-heading">
+        <div><p class="eyebrow">NEW ACCOUNT</p><h2 id="create-title">创建已批准账号</h2></div>
+        <p>系统生成一次性临时密码，创建后请立即安全交付。</p>
+      </div>
+      <form class="create-form" @submit.prevent="createUser">
+        <label>账号<input v-model="createForm.account" name="account" required maxlength="64" autocomplete="off"></label>
+        <label>英文名<input v-model="createForm.englishName" name="englishName" required maxlength="100"></label>
+        <label>中文名<input v-model="createForm.chineseName" name="chineseName" required maxlength="100"></label>
+        <button class="primary-button" type="submit" :disabled="saving">{{ saving ? '正在创建…' : '创建账号' }}</button>
+      </form>
+      <p v-if="temporaryPassword" class="password-result" role="status">
+        <span><strong>{{ createdAccount }}</strong> 的临时密码（仅显示本次）：<code>{{ temporaryPassword }}</code></span>
+        <button type="button" class="text-button" @click="clearTemporaryPassword">已安全保存，关闭</button>
+      </p>
+    </section>
+
+    <section class="panel users-panel" aria-labelledby="users-title">
+      <div class="section-heading list-heading">
+        <div><p class="eyebrow">ACCOUNTS</p><h2 id="users-title">账号列表 <span class="count">{{ total }}</span></h2></div>
+        <form class="filters" @submit.prevent="searchUsers">
+          <label class="visually-hidden" for="status-filter">按状态筛选</label>
+          <select id="status-filter" v-model="statusFilter" name="status">
+            <option value="">全部状态</option><option value="PENDING">待审批</option><option value="APPROVED">已批准</option><option value="REJECTED">已拒绝</option><option value="DISABLED">已禁用</option>
+          </select>
+          <label class="visually-hidden" for="user-search">搜索账号或姓名</label>
+          <input id="user-search" v-model="searchInput" name="q" placeholder="搜索账号或姓名">
+          <button type="submit" :disabled="loading">搜索</button>
+        </form>
+      </div>
+
+      <p v-if="error" class="notice error" role="alert">{{ error }}</p>
+      <p v-if="success" class="notice success" role="status">{{ success }}</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>账号</th><th>姓名</th><th>状态</th><th>角色</th><th>创建时间</th><th>操作</th></tr></thead>
+          <tbody>
+            <tr v-if="loading"><td colspan="6" class="empty-state">正在加载账号…</td></tr>
+            <tr v-else-if="users.length === 0"><td colspan="6" class="empty-state">没有符合条件的账号</td></tr>
+            <tr v-for="user in users" v-else :key="user.id">
+              <td class="account-cell">{{ user.account }}<small v-if="user.mustChangePassword">需要修改临时密码</small></td>
+              <td>{{ user.englishName }}<small>{{ user.chineseName }}</small></td>
+              <td><span class="status" :class="`status--${user.status.toLowerCase()}`">{{ statusLabel(user.status) }}</span></td>
+              <td>{{ user.role === 'ADMIN' ? '管理员' : '用户' }}</td>
+              <td>{{ new Date(user.createdAt).toLocaleString() }}</td>
+              <td class="actions">
+                <button v-if="user.status === 'PENDING'" type="button" @click="runAction(user, 'approve')">批准</button>
+                <button v-if="user.status === 'PENDING'" type="button" class="danger-link" @click="runAction(user, 'reject')">拒绝</button>
+                <button v-if="user.status === 'APPROVED'" type="button" class="danger-link" @click="runAction(user, 'disable')">禁用</button>
+                <button v-if="user.status === 'DISABLED'" type="button" @click="runAction(user, 'enable')">重新启用</button>
+                <span v-if="!['PENDING', 'APPROVED', 'DISABLED'].includes(user.status)" class="muted">—</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <footer class="pagination" aria-label="用户列表分页">
+        <span>第 {{ page + 1 }} / {{ pageCount }} 页</span>
+        <div><button type="button" :disabled="!hasPrevious || loading" @click="changePage(page - 1)">上一页</button><button type="button" :disabled="!hasNext || loading" @click="changePage(page + 1)">下一页</button></div>
+      </footer>
+    </section>
+  </main>
+</template>
+
+<style scoped>
+.admin-shell{min-height:100vh;padding:48px clamp(20px,5vw,76px) 72px;background:#f4f5f1;color:#172b28;font-family:'Noto Sans SC',sans-serif}.page-header,.section-heading,.list-heading,.pagination{display:flex;align-items:center;justify-content:space-between;gap:24px}.page-header{max-width:1280px;margin:0 auto 32px}.eyebrow{margin:0 0 10px;color:#477f69;font:600 10px/1.4 'Sora',sans-serif;letter-spacing:.16em}.page-header h1{margin:0;font:600 clamp(30px,4vw,42px)/1.1 'Sora','Noto Sans SC',sans-serif;letter-spacing:-.04em}.intro{margin:10px 0 0;color:#66746f}.back-link{color:#176b4e;font-size:14px;font-weight:600;text-decoration:none}.panel{max-width:1280px;margin:0 auto 22px;padding:28px 32px;background:#fff;border:1px solid #dce5df;border-radius:8px;box-shadow:0 12px 34px #1b45350b}.section-heading{margin-bottom:22px}.section-heading h2{margin:0;font-size:20px}.section-heading>p{max-width:420px;margin:0;color:#66746f;font-size:13px}.section-heading .eyebrow{margin-bottom:6px}.create-form{display:grid;grid-template-columns:repeat(3,minmax(140px,1fr)) auto;align-items:end;gap:14px}.create-form label{display:grid;gap:8px;font-size:13px;font-weight:600}.create-form input,.filters input,.filters select{height:42px;padding:0 12px;border:1px solid #d7e0da;border-radius:5px;background:#fff;color:#172b28;font:inherit}.create-form input:focus,.filters input:focus,.filters select:focus{outline:2px solid #75ac91;outline-offset:1px}.primary-button,.filters button{height:42px;padding:0 18px;border:0;border-radius:5px;background:#176b4e;color:#fff;font-weight:600;cursor:pointer}.primary-button:disabled,.filters button:disabled{opacity:.55;cursor:wait}.password-result{display:flex;justify-content:space-between;align-items:center;gap:16px;margin:20px 0 0;padding:14px 16px;border:1px solid #bad8c7;border-radius:5px;background:#eff8f2;color:#214c39;font-size:14px}.password-result code{margin-left:8px;padding:5px 8px;border-radius:4px;background:#fff;font-size:15px;user-select:all}.text-button{border:0;background:none;color:#176b4e;font-weight:600;cursor:pointer}.count{display:inline-grid;place-items:center;min-width:28px;height:24px;margin-left:6px;padding:0 7px;border-radius:20px;background:#e8f2ec;color:#176b4e;font:600 12px 'Sora',sans-serif}.filters{display:flex;gap:8px}.filters input{width:min(260px,28vw)}.filters select{min-width:140px}.notice{margin:0 0 16px;padding:11px 14px;border-radius:5px;font-size:14px}.notice.error{background:#fff0ed;color:#9c3027}.notice.success{background:#eef8f1;color:#276344}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;text-align:left;font-size:13px}th{padding:13px 12px;border-bottom:1px solid #dce5df;color:#66746f;font-size:11px;font-weight:600;letter-spacing:.04em}td{padding:15px 12px;border-bottom:1px solid #edf0ed;vertical-align:middle}td small{display:block;margin-top:4px;color:#7b8983;font-size:11px}.account-cell{font-weight:600}.status{display:inline-block;padding:5px 9px;border-radius:20px;font-size:11px;font-weight:600}.status--pending{background:#fff4df;color:#875911}.status--approved{background:#e8f4ec;color:#276344}.status--rejected,.status--disabled{background:#f1eeeb;color:#736861}.actions{white-space:nowrap}.actions button{margin-right:10px;padding:0;border:0;background:none;color:#176b4e;font:600 12px inherit;cursor:pointer}.actions .danger-link{color:#a43b32}.muted,.count{color:#66746f}.empty-state{padding:38px;text-align:center;color:#7b8983}.pagination{padding-top:18px;color:#66746f;font-size:12px}.pagination div{display:flex;gap:8px}.pagination button{padding:8px 12px;border:1px solid #d7e0da;border-radius:4px;background:#fff;color:#315648;cursor:pointer}.pagination button:disabled{opacity:.45;cursor:not-allowed}.visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}@media(max-width:850px){.create-form{grid-template-columns:repeat(2,minmax(0,1fr))}.list-heading{align-items:flex-start;flex-direction:column}.filters{width:100%}.filters input{flex:1}}@media(max-width:560px){.admin-shell{padding:28px 14px 48px}.panel{padding:20px 16px}.page-header{align-items:flex-start;flex-direction:column}.create-form{grid-template-columns:1fr}.filters{display:grid;grid-template-columns:1fr auto}.filters select{grid-column:1/-1}.filters input{width:100%}.password-result{align-items:flex-start;flex-direction:column}.section-heading>p{display:none}}
+</style>

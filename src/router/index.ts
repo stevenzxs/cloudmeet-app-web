@@ -1,13 +1,36 @@
 import { createRouter, createWebHistory } from 'vue-router';
+import { installRouteGuards } from './guards'
 
 const router = createRouter({
   // base 跟随 vite 的 base（/cm/），保证子路径部署下路由和链接都带前缀
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
     {
+      path: '/login',
+      name: 'login',
+      component: () => import('../views/LoginView.vue'),
+    },
+    {
+      path: '/register',
+      name: 'register',
+      component: () => import('../views/RegisterView.vue'),
+    },
+    {
+      path: '/pending-approval',
+      name: 'pending-approval',
+      component: () => import('../views/PendingApprovalView.vue'),
+    },
+    {
+      path: '/admin/users',
+      name: 'admin-users',
+      component: () => import('../views/AdminUsersView.vue'),
+      meta: { requiresAdmin: true },
+    },
+    {
       path: '/',
       name: 'home',
       component: () => import('../views/HomeView.vue'),
+      meta: { requiresAuth: true },
     },
     {
       path: '/invite',
@@ -18,11 +41,13 @@ const router = createRouter({
       path: '/desktop',
       name: 'desktop-home',
       component: () => import('../views/DesktopHomeView.vue'),
+      meta: { requiresAuth: true },
     },
     {
       path: '/meeting/:roomName',
       name: 'meeting',
       component: () => import('../views/MeetingView.vue'),
+      meta: { requiresAuth: true },
       // 通用邀请页回落到 Web 入会时，会把主题放在 query 中供会议页展示。
       props: (route) => ({
         roomName: route.params.roomName,
@@ -34,6 +59,7 @@ const router = createRouter({
       path: '/desktop/meeting/:roomName',
       name: 'desktop-meeting',
       component: () => import('../views/DesktopMeetingView.vue'),
+      meta: { requiresAuth: true },
       props: (route) => ({
         roomName: route.params.roomName,
         subject: typeof route.query.subject === 'string' ? route.query.subject : '',
@@ -45,5 +71,7 @@ const router = createRouter({
     },
   ],
 });
+
+installRouteGuards(router)
 
 export default router;

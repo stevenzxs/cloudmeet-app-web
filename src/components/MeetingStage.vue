@@ -537,7 +537,23 @@ async function acquireHostToken(): Promise<void> {
   }
   const perfStart = performance.now()
   console.info('[meeting-perf] host-token request-start')
-  const token = await fetchHostToken(props.roomName, hostKey.value, displayName.value || '主持人', session?.endTime)
+  let token: string
+  try {
+    token = await fetchHostToken(props.roomName, hostKey.value, displayName.value || '主持人', session?.endTime)
+  } catch (error) {
+    const pending = getPendingHostTransfer(props.roomName)
+    if (pending?.hostKey === hostKey.value && pending.expiresAt > Date.now()) {
+      // Pending host-transfer keys deliberately wait for live XMPP proof.
+      hostToken.value = null
+      tokenReady.value = true
+      return
+    }
+    errorMsg.value = error instanceof Error ? error.message : '主持人身份验证失败，请重新登录后重试'
+    localModerator.value = false
+    setStatus('left')
+    tokenReady.value = true
+    return
+  }
   console.info('[meeting-perf] host-token request-complete', `${Math.round(performance.now() - perfStart)}ms`)
   if (!token) {
     // A newly transferred host has the rotated key while the API fence is
@@ -576,7 +592,10 @@ const waitingText = computed(() => {
 })
 
 if (session?.hostKey) {
-  void acquireHostToken()
+  void acquireHostToken().catch((error) => {
+    errorMsg.value = error instanceof Error ? error.message : '主持人身份验证失败'
+    tokenReady.value = true
+  })
 }
 
 /** 从业务接口返回的结束时间转换为本地毫秒时间戳，避免无效时间污染会话缓存。 */
