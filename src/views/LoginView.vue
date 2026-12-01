@@ -8,6 +8,7 @@ const route = useRoute()
 const auth = useAuthStore()
 const username = ref('')
 const password = ref('')
+const showPassword = ref(false)
 const busy = ref(false)
 const error = ref('')
 
@@ -37,7 +38,24 @@ async function submit(): Promise<void> {
         <label for="username">账号</label>
         <input id="username" v-model="username" name="username" autocomplete="username" required maxlength="64">
         <label for="password">密码</label>
-        <input id="password" v-model="password" name="password" type="password" autocomplete="current-password" required>
+        <div class="password-field">
+          <input id="password" v-model="password" name="password" :type="showPassword ? 'text' : 'password'" autocomplete="current-password" required>
+          <button
+            class="password-visibility"
+            type="button"
+            :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+            :aria-pressed="showPassword"
+            @click="showPassword = !showPassword"
+          >
+            <svg v-if="showPassword" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 3l18 18M10.6 10.6a2 2 0 002.8 2.8M9.9 5.2A10.8 10.8 0 0112 5c5 0 9 4 10 7-.4 1.2-1.3 2.4-2.5 3.4M6.2 6.2C3.8 7.5 2.4 9.2 2 12c1 3 5 7 10 7 1.1 0 2.1-.2 3-.5" />
+            </svg>
+            <svg v-else viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+          </button>
+        </div>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
         <button type="submit" :disabled="busy">{{ busy ? '正在登录…' : '登录' }}</button>
       </form>
@@ -47,5 +65,5 @@ async function submit(): Promise<void> {
 </template>
 
 <style scoped>
-.auth-shell{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 75% 15%,#dceee8 0,transparent 40%),#f4f5f1;color:#172b28;font-family:'Noto Sans SC',sans-serif}.auth-card{width:min(100%,440px);padding:48px;background:#fff;border:1px solid #dce5df;border-radius:8px;box-shadow:0 24px 70px #1b45351a}.eyebrow{font:600 11px/1.4 'Sora',sans-serif;letter-spacing:.16em;color:#477f69}.auth-card h1{margin:18px 0 6px;font:600 34px/1.2 'Sora','Noto Sans SC',sans-serif;letter-spacing:-.04em}.intro,.switch{color:#66746f;font-size:14px}.auth-card form{display:grid;gap:10px;margin-top:30px}.auth-card label{margin-top:8px;font-size:13px;font-weight:600}.auth-card input{height:48px;padding:0 14px;border:1px solid #d7e0da;border-radius:5px;font:inherit}.auth-card input:focus{outline:2px solid #75ac91;outline-offset:1px}.auth-card button{height:48px;margin-top:12px;border:0;border-radius:5px;background:#176b4e;color:#fff;font:600 15px inherit;cursor:pointer}.auth-card button:disabled{opacity:.6;cursor:wait}.error{color:#a5332b;font-size:13px}.switch{margin-top:24px}.switch a{color:#176b4e;font-weight:600}
+.auth-shell{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 75% 15%,#dceee8 0,transparent 40%),#f4f5f1;color:#172b28;font-family:'Noto Sans SC',sans-serif}.auth-card{width:min(100%,440px);padding:48px;background:#fff;border:1px solid #dce5df;border-radius:8px;box-shadow:0 24px 70px #1b45351a}.eyebrow{font:600 11px/1.4 'Sora',sans-serif;letter-spacing:.16em;color:#477f69}.auth-card h1{margin:18px 0 6px;font:600 34px/1.2 'Sora','Noto Sans SC',sans-serif;letter-spacing:-.04em}.intro,.switch{color:#66746f;font-size:14px}.auth-card form{display:grid;gap:10px;margin-top:30px}.auth-card label{margin-top:8px;font-size:13px;font-weight:600}.auth-card input{height:48px;padding:0 14px;border:1px solid #d7e0da;border-radius:5px;font:inherit}.auth-card input:focus{outline:2px solid #75ac91;outline-offset:1px}.password-field{position:relative}.password-field input{width:100%;padding-right:48px}.auth-card .password-visibility{position:absolute;top:50%;right:8px;display:grid;width:36px;height:36px;margin:0;padding:8px;place-items:center;transform:translateY(-50%);border:0;border-radius:4px;background:transparent;color:#66746f;cursor:pointer}.password-visibility:hover{background:#f0f5f1;color:#176b4e}.password-visibility:focus-visible{outline:2px solid #75ac91;outline-offset:1px}.password-visibility svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8}.auth-card button[type=submit]{height:48px;margin-top:12px;border:0;border-radius:5px;background:#176b4e;color:#fff;font:600 15px inherit;cursor:pointer}.auth-card button:disabled{opacity:.6;cursor:wait}.error{color:#a5332b;font-size:13px}.switch{margin-top:24px}.switch a{color:#176b4e;font-weight:600}
 </style>
