@@ -18,6 +18,8 @@ test('shared API client attaches the readable CSRF cookie to every unsafe reques
   const request = source('../src/api/request.ts')
   assert.match(request, /X-XSRF-TOKEN/)
   assert.match(request, /service\.get<\{\s*token:\s*string\s*\}>\(['"]\/auth\/csrf['"]\)/)
+  assert.match(request, /csrfToken\s*=\s*csrfResponse\.token/)
+  assert.doesNotMatch(request, /csrfToken\s*=\s*response\.data\.token/)
   assert.match(request, /headers\.set\(['"]X-XSRF-TOKEN['"],\s*token\)/)
   assert.match(request, /\['post',\s*'put',\s*'patch',\s*'delete'\]/)
 })

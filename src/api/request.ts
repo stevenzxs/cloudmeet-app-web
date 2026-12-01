@@ -51,7 +51,8 @@ function getCsrfToken(): Promise<string> {
   if (!csrfTokenRequest) {
     csrfTokenRequest = service.get<{ token: string }>('/auth/csrf')
       .then(response => {
-        csrfToken = response.data.token
+        const csrfResponse = response as unknown as { token: string }
+        csrfToken = csrfResponse.token
         if (!csrfToken) throw new Error('服务端未返回 CSRF token')
         return csrfToken
       })
