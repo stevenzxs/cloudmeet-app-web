@@ -56,3 +56,10 @@ test('router exposes auth routes and protects meeting routes pending current-use
   assert.match(guards, /requiresAuth/)
   assert.match(router, /meta: \{ requiresAuth: true \}/)
 })
+
+test('router sends unauthenticated home visits to login and authenticated login visits home', () => {
+  const guards = source('../src/router/guards.ts')
+  assert.match(guards, /to\.name\s*===?\s*['"]login['"]/)
+  assert.match(guards, /profile\?\.status\s*===\s*['"]APPROVED['"][\s\S]*?name:\s*['"]home['"]/) 
+  assert.match(guards, /name:\s*['"]login['"],[\s\S]*?redirect:\s*to\.fullPath/)
+})
