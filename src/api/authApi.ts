@@ -25,23 +25,15 @@ export interface LoginInput {
   password: string
 }
 
-const csrfHeaderName = 'X-XSRF-TOKEN'
-
-async function csrfHeaders(): Promise<Record<string, string>> {
-  const { token } = await get<{ token: string }>('/auth/csrf')
-  return token ? { [csrfHeaderName]: token } : {}
-}
-
 export const authApi = {
   register(input: RegistrationInput): Promise<UserProfile> {
-    return csrfHeaders().then(headers => post<UserProfile, RegistrationInput>('/auth/register', input, { headers }))
+    return post<UserProfile, RegistrationInput>('/auth/register', input)
   },
   login(input: LoginInput): Promise<UserProfile> {
-    return csrfHeaders().then(headers => post<UserProfile, LoginInput>('/auth/login', input, { headers }))
+    return post<UserProfile, LoginInput>('/auth/login', input)
   },
   async logout(): Promise<void> {
-    const headers = await csrfHeaders()
-    await post<void>('/auth/logout', undefined, { headers })
+    await post<void>('/auth/logout', undefined)
   },
   me(): Promise<UserProfile> {
     return get<UserProfile>('/auth/me')

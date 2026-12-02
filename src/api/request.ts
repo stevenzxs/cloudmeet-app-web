@@ -43,18 +43,15 @@ const service = axios.create({
   withCredentials: true,
 })
 
-let csrfToken: string | null = null
 let csrfTokenRequest: Promise<string> | null = null
 
 function getCsrfToken(): Promise<string> {
-  if (csrfToken) return Promise.resolve(csrfToken)
   if (!csrfTokenRequest) {
     csrfTokenRequest = service.get<{ token: string }>('/auth/csrf')
       .then(response => {
         const csrfResponse = response as unknown as { token: string }
-        csrfToken = csrfResponse.token
-        if (!csrfToken) throw new Error('服务端未返回 CSRF token')
-        return csrfToken
+        if (!csrfResponse.token) throw new Error('服务端未返回 CSRF token')
+        return csrfResponse.token
       })
       .finally(() => { csrfTokenRequest = null })
   }
@@ -144,8 +141,10 @@ service.interceptors.request.use(
 
     if (['post', 'put', 'patch', 'delete'].includes(config.method?.toLowerCase() || '')
       && config.url !== '/auth/csrf') {
-      const token = await getCsrfToken()
-      headers.set('X-XSRF-TOKEN', token)
+      if (!headers.has('X-XSRF-TOKEN')) {
+        const token = await getCsrfToken()
+        headers.set('X-XSRF-TOKEN', token)
+      }
     }
 
     if (config.method?.toLowerCase() === 'get' && config.params) {

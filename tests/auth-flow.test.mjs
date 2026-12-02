@@ -10,7 +10,7 @@ test('auth API uses same-origin paths and includes HTTP-only session cookies', (
   assert.match(api, /\/auth\/login/)
   assert.match(api, /\/auth\/logout/)
   assert.match(api, /\/auth\/me/)
-  assert.match(api, /csrfHeaders|X-XSRF-TOKEN/)
+  assert.doesNotMatch(api, /csrfHeaders|\/auth\/csrf/)
   assert.doesNotMatch(api, /localStorage|sessionStorage/)
 })
 
@@ -18,9 +18,9 @@ test('shared API client attaches the readable CSRF cookie to every unsafe reques
   const request = source('../src/api/request.ts')
   assert.match(request, /X-XSRF-TOKEN/)
   assert.match(request, /service\.get<\{\s*token:\s*string\s*\}>\(['"]\/auth\/csrf['"]\)/)
-  assert.match(request, /csrfToken\s*=\s*csrfResponse\.token/)
-  assert.doesNotMatch(request, /csrfToken\s*=\s*response\.data\.token/)
+  assert.match(request, /if \(!headers\.has\(['"]X-XSRF-TOKEN['"]\)\)/)
   assert.match(request, /headers\.set\(['"]X-XSRF-TOKEN['"],\s*token\)/)
+  assert.doesNotMatch(request, /let csrfToken: string \| null/)
   assert.match(request, /\['post',\s*'put',\s*'patch',\s*'delete'\]/)
 })
 

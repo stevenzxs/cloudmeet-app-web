@@ -35,47 +35,29 @@ export interface CreateAdminUserInput {
 
 export interface AdminPasswordResponse { temporaryPassword: string }
 
-function postCsrfHeaders(): Promise<Record<string, string>> {
-  return get<{ token: string }>('/auth/csrf').then(({ token }): Record<string, string> => {
-    if (!token) return {}
-    return { 'X-XSRF-TOKEN': token }
-  })
-}
-
-const mutationConfig = (headers: Record<string, string>) => ({
-  headers: { ...headers, repeatSubmit: false },
-})
-
 export const adminUsersApi = {
   listUsers(query: AdminUserQuery): Promise<AdminUserPage> {
     return get<AdminUserPage>('/admin/users', { ...query })
   },
   async createUser(input: CreateAdminUserInput): Promise<AdminUser> {
-    const headers = await postCsrfHeaders()
-    return post<AdminUser, CreateAdminUserInput>('/admin/users', input, mutationConfig(headers))
+    return post<AdminUser, CreateAdminUserInput>('/admin/users', input, { headers: { repeatSubmit: false } })
   },
   async approveUser(id: string): Promise<void> {
-    const headers = await postCsrfHeaders()
-    await post<void>(`/admin/users/${encodeURIComponent(id)}/approve`, undefined, mutationConfig(headers))
+    await post<void>(`/admin/users/${encodeURIComponent(id)}/approve`, undefined, { headers: { repeatSubmit: false } })
   },
   async rejectUser(id: string): Promise<void> {
-    const headers = await postCsrfHeaders()
-    await post<void>(`/admin/users/${encodeURIComponent(id)}/reject`, undefined, mutationConfig(headers))
+    await post<void>(`/admin/users/${encodeURIComponent(id)}/reject`, undefined, { headers: { repeatSubmit: false } })
   },
   async disableUser(id: string): Promise<void> {
-    const headers = await postCsrfHeaders()
-    await post<void>(`/admin/users/${encodeURIComponent(id)}/disable`, undefined, mutationConfig(headers))
+    await post<void>(`/admin/users/${encodeURIComponent(id)}/disable`, undefined, { headers: { repeatSubmit: false } })
   },
   async enableUser(id: string): Promise<void> {
-    const headers = await postCsrfHeaders()
-    await post<void>(`/admin/users/${encodeURIComponent(id)}/enable`, undefined, mutationConfig(headers))
+    await post<void>(`/admin/users/${encodeURIComponent(id)}/enable`, undefined, { headers: { repeatSubmit: false } })
   },
   async resetPassword(id: string): Promise<AdminPasswordResponse> {
-    const headers = await postCsrfHeaders()
-    return post<AdminPasswordResponse>(`/admin/users/${encodeURIComponent(id)}/reset-password`, undefined, mutationConfig(headers))
+    return post<AdminPasswordResponse>(`/admin/users/${encodeURIComponent(id)}/reset-password`, undefined, { headers: { repeatSubmit: false } })
   },
   async setPassword(id: string, password: string): Promise<void> {
-    const headers = await postCsrfHeaders()
-    await post<void, { password: string }>(`/admin/users/${encodeURIComponent(id)}/password`, { password }, mutationConfig(headers))
+    await post<void, { password: string }>(`/admin/users/${encodeURIComponent(id)}/password`, { password }, { headers: { repeatSubmit: false } })
   },
 }
