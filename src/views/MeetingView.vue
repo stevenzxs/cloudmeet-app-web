@@ -10,6 +10,7 @@ const router = useRouter()
 const props = defineProps<{
   roomName: string
   subject?: string
+  inviteJoin?: boolean
 }>()
 
 const session = getSession(props.roomName)
@@ -33,7 +34,7 @@ function goHome(): void {
 
 <template>
   <div class="meeting-page">
-    <MeetingStage :room-name="roomName" :subject="subject" @kicked="onKicked" @invite="showShare = true" @go-home="goHome" />
+    <MeetingStage :room-name="roomName" :subject="subject" :invite-join="inviteJoin" @kicked="onKicked" @invite="showShare = true" @go-home="goHome" />
     <ShareDialog
       :open="showShare"
       :room-name="roomName"

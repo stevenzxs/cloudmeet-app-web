@@ -12,7 +12,17 @@ const rawRoom = computed(() => String(route.query.room ?? ''))
 const roomName = computed(() => sanitizeMeetingId(rawRoom.value, 9))
 const subject = computed(() => String(route.query.subject ?? '').trim())
 const desktopLink = computed(() => buildDesktopMeetingLink(roomName.value, subject.value))
+const webJoinRoute = computed(() => ({
+  name: 'meeting',
+  params: { roomName: roomName.value },
+  query: { subject: subject.value, inviteJoin: '1' },
+}))
 const invalidInvite = computed(() => roomName.value.length !== 9)
+
+function openWebMeeting(): void {
+  if (invalidInvite.value) return
+  void router.push(webJoinRoute.value)
+}
 
 /** 分享链接只允许走桌面客户端：浏览器打开邀请页后立即尝试唤起自定义协议，不提供 Web 入会入口。 */
 function openDesktopApp(): void {
@@ -44,6 +54,7 @@ onMounted(openDesktopApp)
       </p>
       <div class="invite-card__actions">
         <a class="btn btn-primary" :href="desktopLink" @click="hasTriedDesktop = true">重新打开桌面端</a>
+        <button class="btn btn-ghost" type="button" :disabled="invalidInvite" @click="openWebMeeting">打开网页端加入</button>
       </div>
     </div>
   </main>
@@ -122,7 +133,8 @@ onMounted(openDesktopApp)
   margin-top: 22px;
 }
 
-.invite-card__actions a {
+.invite-card__actions a,
+.invite-card__actions button {
   text-decoration: none;
 }
 

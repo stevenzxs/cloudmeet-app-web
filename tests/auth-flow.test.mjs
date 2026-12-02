@@ -67,6 +67,34 @@ test('router sends unauthenticated home visits to login and authenticated login 
   assert.match(guards, /name:\s*['"]login['"],[\s\S]*?redirect:\s*to\.fullPath/)
 })
 
+test('invite page offers web join through login while preserving room and subject without nickname', () => {
+  const invite = source('../src/views/InviteView.vue')
+  assert.match(invite, /name:\s*['"]meeting['"]/)
+  assert.match(invite, /query:[\s\S]*?subject/)
+  assert.match(invite, /router\.push\(webJoinRoute\.value\)/)
+  assert.match(invite, /网页端/)
+  assert.doesNotMatch(invite, /query:[\s\S]{0,100}name:\s*[^,}]+/)
+  assert.match(invite, /重新打开桌面端/)
+})
+
+test('web invite meeting stage auto-joins with local nickname and shows password-only gate', () => {
+  const router = source('../src/router/index.ts')
+  const view = source('../src/views/MeetingView.vue')
+  const stage = source('../src/components/MeetingStage.vue')
+  assert.match(router, /inviteJoin/)
+  assert.match(view, /inviteJoin/)
+  assert.match(stage, /inviteJoin/)
+  assert.match(stage, /getUser\(\)\?\.name/)
+  assert.match(stage, /inviteJoin[\s\S]{0,300}submitJoin/)
+  assert.match(stage, /v-if="!inviteJoin[\s\S]{0,200}gate-name/)
+  assert.match(stage, /inviteJoin[\s\S]{0,300}joinPassword/)
+  assert.match(stage, /inviteJoin[\s\S]{0,300}checkJoinMeeting/)
+  assert.match(stage, /if \(props\.inviteJoin\)[\s\S]{0,80}prepareInviteJoin/)
+  assert.match(stage, /message === ['"]请输入会议密码['"]/)
+  assert.match(stage, /needsJoin && \(inviteJoin \|\| !errorMsg\)/)
+  assert.match(stage, /inviteJoin && errorMsg[\s\S]{0,100}role="alert"/)
+})
+
 test('explicit logout navigates to login with an Electron logout marker', () => {
   const view = source('../src/views/DesktopHomeView.vue')
   assert.match(view, /await auth\.logout\(\)[\s\S]*?router\.replace\(['"]\/login\?logout=1['"]\)/)

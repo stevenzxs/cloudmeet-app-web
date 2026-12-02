@@ -52,6 +52,7 @@ const router = createRouter({
       props: (route) => ({
         roomName: route.params.roomName,
         subject: typeof route.query.subject === 'string' ? route.query.subject : '',
+        inviteJoin: route.query.inviteJoin === '1',
       }),
     },
     {
