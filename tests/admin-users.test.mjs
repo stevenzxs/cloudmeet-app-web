@@ -31,12 +31,32 @@ test('admin page confirms actions and does not optimistically mutate statuses', 
   for (const action of ['approveUser', 'rejectUser', 'disableUser', 'enableUser']) {
     assert.match(source('../src/api/adminUsersApi.ts'), new RegExp(action))
   }
-  assert.match(view, /window\.confirm\(/)
+  assert.doesNotMatch(view, /window\.confirm\(/)
+  assert.match(view, /ConfirmDialog/)
   assert.match(view, /await\s+loadUsers|await\s+refreshUsers|await\s+fetchUsers/)
   assert.match(view, /role="alert"|aria-live/)
   assert.match(view, /handleAuthorizationFailure\(cause\)/)
   assert.match(view, /onBeforeUnmount\(\(\)\s*=>\s*\{[\s\S]*?disposed\s*=\s*true/)
   assert.match(view, /if \(disposed \|\| sequence !== requestSequence\) return/)
+})
+
+test('admin password actions call the password endpoints with encoded IDs', () => {
+  const api = source('../src/api/adminUsersApi.ts')
+  assert.match(api, /reset-password/)
+  assert.match(api, /setPassword/)
+  assert.match(api, /\/password`/)
+  assert.match(api, /encodeURIComponent\(id\)/)
+})
+
+test('admin actions are confirmed in-app and password actions have one-time and eight-character UI', () => {
+  const view = source('../src/views/AdminUsersView.vue')
+  assert.match(view, /<ConfirmDialog/)
+  assert.match(view, /resetPassword\(user\)/)
+  assert.match(view, /setPassword\(\)/)
+  assert.match(view, /仅显示这一次/)
+  assert.match(view, /value\.length >= 8/)
+  assert.match(view, /aria-label="重置密码"/)
+  assert.match(view, /aria-label="修改密码"/)
 })
 
 test('temporary password is one-time UI state and cleared on dismissal and unmount', () => {

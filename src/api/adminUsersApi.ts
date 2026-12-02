@@ -33,6 +33,8 @@ export interface CreateAdminUserInput {
   chineseName: string
 }
 
+export interface AdminPasswordResponse { temporaryPassword: string }
+
 function postCsrfHeaders(): Promise<Record<string, string>> {
   return get<{ token: string }>('/auth/csrf').then(({ token }): Record<string, string> => {
     if (!token) return {}
@@ -67,5 +69,13 @@ export const adminUsersApi = {
   async enableUser(id: string): Promise<void> {
     const headers = await postCsrfHeaders()
     await post<void>(`/admin/users/${encodeURIComponent(id)}/enable`, undefined, mutationConfig(headers))
+  },
+  async resetPassword(id: string): Promise<AdminPasswordResponse> {
+    const headers = await postCsrfHeaders()
+    return post<AdminPasswordResponse>(`/admin/users/${encodeURIComponent(id)}/reset-password`, undefined, mutationConfig(headers))
+  },
+  async setPassword(id: string, password: string): Promise<void> {
+    const headers = await postCsrfHeaders()
+    await post<void, { password: string }>(`/admin/users/${encodeURIComponent(id)}/password`, { password }, mutationConfig(headers))
   },
 }

@@ -32,6 +32,22 @@ import { getMeetingEndedNoticeKey, parseMeetingEndedNotice, type MeetingEndedNot
 
 const router = useRouter()
 const auth = useAuthStore()
+const showLogoutConfirm = ref(false)
+const logoutError = ref('')
+const loggingOut = ref(false)
+
+async function confirmLogout(): Promise<void> {
+  if (loggingOut.value) return
+  loggingOut.value = true
+  logoutError.value = ''
+  try {
+    await auth.logout()
+    showLogoutConfirm.value = false
+    await router.replace('/login')
+  } catch (error) {
+    logoutError.value = error instanceof Error ? error.message : '登出失败，请重试'
+  } finally { loggingOut.value = false }
+}
 
 const currentUser = ref<CloudMeetUser | null>(getUser())
 const showUserDialog = ref(false)
@@ -740,6 +756,11 @@ function getHistoryStatus(m: MeetingHistoryItem): { label: string; tone: 'live' 
         <button type="button" title="服务在线">
           <span class="live-dot"></span>
         </button>
+        <button type="button" title="登出" aria-label="登出" @click="showLogoutConfirm = true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/>
+          </svg>
+        </button>
       </div>
     </aside>
 
@@ -919,6 +940,17 @@ function getHistoryStatus(m: MeetingHistoryItem): { label: string; tone: 'live' 
       @confirm="clearJoinPrompt"
       @cancel="clearJoinPrompt"
     />
+    <ConfirmDialog
+      variant="desktop"
+      :open="showLogoutConfirm"
+      title="确认登出"
+      message="确定退出当前 CloudMeet 账号吗？"
+      confirm-text="登出"
+      :cancel-text="loggingOut ? '正在登出…' : '取消'"
+      @confirm="confirmLogout"
+      @cancel="showLogoutConfirm = false"
+    />
+    <p v-if="logoutError" class="notice error" role="alert">{{ logoutError }}</p>
 
     <Teleport to="body">
       <div v-if="showUserDialog" class="overlay overlay--desktop">
@@ -1268,6 +1300,11 @@ function getHistoryStatus(m: MeetingHistoryItem): { label: string; tone: 'live' 
 .desktop-side__tools button {
   display: grid;
   place-items: center;
+}
+
+.desktop-side__tools button svg {
+  width: 21px;
+  height: 21px;
 }
 
 .desktop-side__settings {
