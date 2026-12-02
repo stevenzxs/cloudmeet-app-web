@@ -43,6 +43,7 @@ test('login, pending approval, and current-user state are explicit without persi
   assert.match(store, /refreshCurrentUser\s*\(/)
   assert.doesNotMatch(store, /localStorage|sessionStorage|document\.cookie/)
   assert.doesNotMatch(login, /localStorage|sessionStorage|document\.cookie/)
+  assert.match(login, /route\.query\.redirect[^\n]*:\s*['"]\/desktop['"]/, 'login without a redirect should land on desktop home')
   assert.doesNotMatch(source('../src/api/authApi.ts'), /password[^\n]*(localStorage|sessionStorage)/i)
 })
 

@@ -18,7 +18,7 @@ async function submit(): Promise<void> {
   error.value = ''
   try {
     await auth.login(username.value.trim(), password.value)
-    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
+    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/desktop'
     await router.replace(redirect)
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : '登录失败，请检查账号和密码'
