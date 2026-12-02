@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import ui from '@nuxt/ui/vite'
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
@@ -12,7 +13,7 @@ export default defineConfig(({ mode }) => {
   return {
     // 部署在服务器 nginx 的 /cm/ 子路径下（location /cm/ { root /data/web/; ... }）
     base: '/cm/',
-    plugins: [vue()],
+    plugins: [vue(), ui()],
     // The supported Android device uses Chromium WebView 83. Vite's default
     // baseline allows logical assignment, which prevents the app from parsing.
     build: {

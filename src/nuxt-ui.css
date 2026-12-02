@@ -1,0 +1,34 @@
+@layer theme, base, components, utilities;
+
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+@import '@nuxt/ui';
+
+@source './views/LoginView.vue';
+@source './views/AdminUsersView.vue';
+
+@layer base {
+  a:focus-visible {
+    outline-offset: 0;
+  }
+
+  :where(:not(.nuxt-ui-page)) a:focus-visible {
+    outline-offset: 2px;
+  }
+}
+
+@layer base {
+  .nuxt-ui-page,
+  .nuxt-ui-page *,
+  .nuxt-ui-page::before,
+  .nuxt-ui-page::after,
+  .nuxt-ui-page *::before,
+  .nuxt-ui-page *::after {
+    box-sizing: border-box;
+  }
+
+  .nuxt-ui-page button:not(:disabled),
+  .nuxt-ui-page [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+}

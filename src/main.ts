@@ -7,6 +7,8 @@ import '@fontsource/sora/600.css';
 import '@fontsource/sora/700.css';
 import '@fontsource/sora/800.css';
 import './style.css';
+import './nuxt-ui.css';
+import ui from '@nuxt/ui/vue-plugin';
 import App from './App.vue';
 import router from './router';
 import { THEME_CHANGE_EVENT, applyTheme, getStoredTheme, installThemeStorageSync } from './utils/theme';
@@ -72,4 +74,4 @@ if (isDesktopEmbed) {
   });
 }
 
-createApp(App).use(router).mount('#app');
+createApp(App).use(router).use(ui).mount('#app');
