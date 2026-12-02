@@ -43,7 +43,7 @@ async function confirmLogout(): Promise<void> {
   try {
     await auth.logout()
     showLogoutConfirm.value = false
-    await router.replace('/login')
+    await router.replace('/login?logout=1')
   } catch (error) {
     logoutError.value = error instanceof Error ? error.message : '登出失败，请重试'
   } finally { loggingOut.value = false }

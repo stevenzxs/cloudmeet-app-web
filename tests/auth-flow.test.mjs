@@ -65,3 +65,8 @@ test('router sends unauthenticated home visits to login and authenticated login 
   assert.match(guards, /profile\?\.status\s*===\s*['"]APPROVED['"][\s\S]*?name:\s*['"]home['"]/) 
   assert.match(guards, /name:\s*['"]login['"],[\s\S]*?redirect:\s*to\.fullPath/)
 })
+
+test('explicit logout navigates to login with an Electron logout marker', () => {
+  const view = source('../src/views/DesktopHomeView.vue')
+  assert.match(view, /await auth\.logout\(\)[\s\S]*?router\.replace\(['"]\/login\?logout=1['"]\)/)
+})
