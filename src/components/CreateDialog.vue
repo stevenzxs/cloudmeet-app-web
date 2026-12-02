@@ -3,7 +3,7 @@ import { reactive, watch } from 'vue'
 import { PREJOIN_ENABLED, generateMeetingId, generatePassword } from '../utils/jitsi'
 import { getUser } from '../stores/user'
 
-const props = withDefaults(defineProps<{ open: boolean; variant?: 'web' | 'desktop' }>(), {
+const props = withDefaults(defineProps<{ open: boolean; variant?: 'web' | 'desktop'; defaultDisplayName?: string }>(), {
   variant: 'web',
 })
 const emit = defineEmits<{
@@ -28,7 +28,7 @@ watch(
       // 快速会议每次都是新的临时会议，主题输入框不能沿用上一次关闭弹窗前的内容。
       form.subject = ''
       // 每次打开都读取最新用户名，保证设置面板改名后默认昵称立即生效。
-      form.displayName = getUser()?.name ?? ''
+      form.displayName = props.defaultDisplayName ?? getUser()?.name ?? ''
     }
   },
 )

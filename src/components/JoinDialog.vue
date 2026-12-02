@@ -3,7 +3,7 @@ import { reactive, watch } from 'vue'
 import { PREJOIN_ENABLED, formatMeetingId, sanitizeMeetingId } from '../utils/jitsi'
 import { getUser } from '../stores/user'
 
-const props = withDefaults(defineProps<{ open: boolean; initialRoom?: string; variant?: 'web' | 'desktop'; loading?: boolean }>(), {
+const props = withDefaults(defineProps<{ open: boolean; initialRoom?: string; variant?: 'web' | 'desktop'; loading?: boolean; defaultDisplayName?: string }>(), {
   variant: 'web',
   loading: false,
 })
@@ -39,7 +39,7 @@ watch(
     if (!open) return
     form.roomName = props.initialRoom ? sanitizeMeetingId(props.initialRoom, 9) : ''
     // 每次打开都读取最新用户名，避免设置面板修改昵称后仍显示旧值。
-    form.displayName = getUser()?.name ?? ''
+    form.displayName = props.defaultDisplayName ?? getUser()?.name ?? ''
     form.password = ''
     form.passwordVisible = false
     form.hostKey = ''

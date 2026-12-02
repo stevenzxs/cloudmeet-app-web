@@ -50,6 +50,7 @@ async function confirmLogout(): Promise<void> {
 }
 
 const currentUser = ref<CloudMeetUser | null>(getUser())
+const meetingNicknameDefault = computed(() => auth.profile.value?.chineseName?.trim() || getUser()?.name || '')
 const showUserDialog = ref(false)
 const userNameInput = ref('')
 const userNameError = ref('')
@@ -896,11 +897,12 @@ function getHistoryStatus(m: MeetingHistoryItem): { label: string; tone: 'live' 
       </section>
     </main>
 
-    <CreateDialog variant="desktop" :open="showCreate" @close="showCreate = false" @create="onCreate" />
+    <CreateDialog variant="desktop" :open="showCreate" :default-display-name="meetingNicknameDefault" @close="showCreate = false" @create="onCreate" />
     <JoinDialog
       variant="desktop"
       :open="showJoin"
       :initial-room="joinInitRoom"
+      :default-display-name="meetingNicknameDefault"
       :loading="joinChecking"
       @close="closeJoinDialog"
       @clear-error="clearJoinPrompt"
