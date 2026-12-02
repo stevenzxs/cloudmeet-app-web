@@ -65,5 +65,20 @@ async function submit(): Promise<void> {
 </template>
 
 <style scoped>
-.auth-shell{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 75% 15%,#dceee8 0,transparent 40%),#f4f5f1;color:#172b28;font-family:'Noto Sans SC',sans-serif}.auth-card{width:min(100%,440px);padding:48px;background:#fff;border:1px solid #dce5df;border-radius:8px;box-shadow:0 24px 70px #1b45351a}.eyebrow{font:600 11px/1.4 'Sora',sans-serif;letter-spacing:.16em;color:#477f69}.auth-card h1{margin:18px 0 6px;font:600 34px/1.2 'Sora','Noto Sans SC',sans-serif;letter-spacing:-.04em}.intro,.switch{color:#66746f;font-size:14px}.auth-card form{display:grid;gap:10px;margin-top:30px}.auth-card label{margin-top:8px;font-size:13px;font-weight:600}.auth-card input{height:48px;padding:0 14px;border:1px solid #d7e0da;border-radius:5px;font:inherit}.auth-card input:focus{outline:2px solid #75ac91;outline-offset:1px}.password-field{position:relative}.password-field input{width:100%;padding-right:48px}.auth-card .password-visibility{position:absolute;top:50%;right:8px;display:grid;width:36px;height:36px;margin:0;padding:8px;place-items:center;transform:translateY(-50%);border:0;border-radius:4px;background:transparent;color:#66746f;cursor:pointer}.password-visibility:hover{background:#f0f5f1;color:#176b4e}.password-visibility:focus-visible{outline:2px solid #75ac91;outline-offset:1px}.password-visibility svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8}.auth-card button[type=submit]{height:48px;margin-top:12px;border:0;border-radius:5px;background:#176b4e;color:#fff;font:600 15px inherit;cursor:pointer}.auth-card button:disabled{opacity:.6;cursor:wait}.error{color:#a5332b;font-size:13px}.switch{margin-top:24px}.switch a{color:#176b4e;font-weight:600}
+.auth-shell{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(ellipse at 75% 15%,var(--accent-soft) 0,transparent 40%),var(--bg-0);color:var(--text-hi);font-family:var(--font-body)}
+.auth-card{width:min(100%,440px);padding:48px;background:var(--panel-solid);border:1px solid var(--line);border-radius:var(--radius-md);box-shadow:var(--shadow-card)}
+.eyebrow{font:600 11px/1.4 var(--font-mono);letter-spacing:.16em;color:var(--accent)}
+.auth-card h1{margin:18px 0 6px;font:600 34px/1.2 var(--font-display);letter-spacing:-.04em}
+.intro,.switch{color:var(--text-mid);font-size:14px}
+.auth-card form{display:grid;gap:10px;margin-top:30px}
+.auth-card label{margin-top:8px;font-size:13px;font-weight:600}
+.auth-card input{height:48px;padding:0 14px;border:1px solid var(--line-strong);border-radius:var(--radius-sm);background:var(--bg-1);color:var(--text-hi);font:inherit}
+.auth-card input:focus{outline:2px solid var(--accent);outline-offset:1px}
+.password-field{position:relative}.password-field input{width:100%;padding-right:48px}
+.auth-card .password-visibility{position:absolute;top:50%;right:8px;display:grid;width:36px;height:36px;margin:0;padding:8px;place-items:center;transform:translateY(-50%);border:0;border-radius:var(--radius-sm);background:transparent;color:var(--text-mid);cursor:pointer}
+.password-visibility:hover{background:var(--accent-soft);color:var(--accent-strong)}
+.password-visibility:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.password-visibility svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8}
+.auth-card button[type=submit]{height:48px;margin-top:12px;border:0;border-radius:var(--radius-sm);background:var(--accent-strong);color:#fff;font:600 15px inherit;cursor:pointer}
+.auth-card button:disabled{opacity:.6;cursor:wait}.error{color:var(--danger);font-size:13px}.switch{margin-top:24px}.switch a{color:var(--accent-strong);font-weight:600}
 </style>
