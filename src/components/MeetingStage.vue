@@ -454,7 +454,9 @@ const recordingTranscodes = new RecordingTranscodeTracker()
 /** 编辑面板中会标的预览地址：新选的本地文件优先，其次已保存的线上地址。 */
 const bannerLogoPreview = computed(() => (bannerLogoFile.value ? bannerLogoObjectUrl : bannerDraftLogoUrl.value))
 const activeMeetingLayout = ref<MeetingLayoutMode>(
-  !androidEmbed && new URLSearchParams(window.location.search).get('desktop') === '1' ? 'auto' : 'default',
+  props.mobileBrowserJoin && props.mode === 'web'
+    ? 'auto'
+    : !androidEmbed && new URLSearchParams(window.location.search).get('desktop') === '1' ? 'auto' : 'default',
 )
 const autoLayoutTileCount = ref(9)
 const tilePollingSeconds = ref(0)
@@ -2599,7 +2601,11 @@ function setupMeetingApiListeners(api: JitsiMeetExternalAPI): void {
     // 屏幕共享产生虚拟参会人并强制重排分屏顺序，恢复时未跟踪的虚拟 ID 会保持其当前位置（置顶）。
     scheduleStableTileOrderRestore()
   })
-  on('tileViewChanged', () => {
+  on('tileViewChanged', (payload: unknown) => {
+    if (isMobileGalleryLocked() && (payload as { enabled?: unknown } | null)?.enabled === false) {
+      const api = jitsiApi.value
+      if (api) applyTileViewLayout(api, getMeetingLayoutTileCount('auto'))
+    }
     scheduleMeetingBannerOverlaySync()
   })
   on('displayNameChange', scheduleNativeChatStateSync)
@@ -2854,7 +2860,12 @@ function getMeetingLayoutTileCount(mode: MeetingLayoutMode): number {
   return 0
 }
 
+function isMobileGalleryLocked(): boolean {
+  return props.mobileBrowserJoin && props.mode === 'web'
+}
+
 function applyMeetingLayout(mode: MeetingLayoutMode, options: { silent?: boolean } = {}): void {
+  if (isMobileGalleryLocked()) mode = 'auto'
   if (mode === 'polling' && !canUseHostMediaControls()) return
   const leavingPolling = activeMeetingLayout.value === 'polling' && mode !== 'polling'
   activeMeetingLayout.value = mode
