@@ -3761,6 +3761,7 @@ onBeforeUnmount(() => {
     :class="{
       'meeting-stage--fullscreen': fullscreen,
       'meeting-stage--toolbar-visible': fullscreen && fullscreenToolbarVisible,
+      'meeting-stage--mobile-browser': props.mobileBrowserJoin,
       'meeting-stage--android': androidEmbed,
       'meeting-light': androidEmbed || meetingTheme === 'light',
     }"
@@ -4309,6 +4310,13 @@ onBeforeUnmount(() => {
   flex: 0 0 var(--custom-toolbar-height);
   height: var(--custom-toolbar-height);
   min-height: var(--custom-toolbar-height);
+}
+.meeting-stage--mobile-browser .meeting-stage__toolbar-slot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
 }
 /* 轮询布局双槽：铺满会议区（留出底部自定义工具栏），盖在 Jitsi iframe 之上。 */
 .meeting-stage__polling {

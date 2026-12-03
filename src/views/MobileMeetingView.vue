@@ -35,7 +35,10 @@ const missingDisplayName = !displayName
 .mobile-meeting-page {
   position: fixed;
   inset: 0;
-  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-height: 0;
   background: #080d14;
 }
 
