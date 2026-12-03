@@ -7,7 +7,7 @@ import PollingGroupDialog from './PollingGroupDialog.vue'
 import DesktopInviteDialog from './DesktopInviteDialog.vue'
 import { attachHostParticipantMenu, getHostParticipantAction, HOST_RECLAIM_MENU_ID } from '../utils/hostParticipantMenu'
 import PollingParticipantInfo from './PollingParticipantInfo.vue'
-import { clearPendingHostTransfer, clearTransferredHostKey, getPendingHostTransfer, getSession, listScheduled, saveSession } from '../stores/meeting'
+import { clearPendingHostTransfer, clearTransferredHostKey, clearSession, getPendingHostTransfer, getSession, listScheduled, saveSession } from '../stores/meeting'
 import { MEETING_BANNER_REQUEST_SIGNAL, MEETING_BANNER_SIGNAL, PREJOIN_ENABLED, formatMeetingId, getEndpointMessage, loadExternalApi, sanitizeMeetingId } from '../utils/jitsi'
 import { publishMeetingEndedNotice } from '../utils/meetingNotice'
 import { RecordingTranscodeTracker } from '../utils/recordingFeedback'
@@ -44,11 +44,13 @@ const props = withDefaults(
   defineProps<{
     roomName: string
     subject?: string
+    displayName?: string
     inviteJoin?: boolean
+    mobileBrowserJoin?: boolean
     /** web: 顶栏/分享弹窗由父级负责; desktop: 关闭即关窗、邀请复制反馈在页内 */
     mode?: 'web' | 'desktop'
   }>(),
-  { subject: '', mode: 'web', inviteJoin: false },
+  { subject: '', mode: 'web', inviteJoin: false, mobileBrowserJoin: false },
 )
 
 const emit = defineEmits<{
@@ -244,7 +246,7 @@ function createDefaultMeetingBannerState(): MeetingBannerState {
   }
 }
 
-const session = getSession(props.roomName)
+const session = props.mobileBrowserJoin ? null : getSession(props.roomName)
 
 /**
  * 会议密码（传给 JitsiFrame 用于自动解锁锁定房间）。
@@ -257,7 +259,7 @@ const password = ref(session?.password ?? '')
 const displaySubject = computed(() => meetingBanner.value.text || props.subject || session?.subject || '我的会议')
 
 // 昵称：创建/加入窗口或密码门填写，存 sessionStorage 刷新后沿用；空则回退由 Jitsi 自己处理。
-const displayName = ref(session?.displayName ?? '')
+const displayName = ref(session?.displayName ?? (props.mobileBrowserJoin ? props.displayName?.trim() ?? '' : ''))
 
 // 加入门：本标签页没有该会议的会话（如参会人直接打开分享链接）时，先收集昵称/可选密码再加入
 const needsJoin = ref(!session)
@@ -285,7 +287,7 @@ const endTimeText = computed(() => {
 
 // 加入门昵称：预填已设置的用户名（可修改），没有则留空由用户输入；
 // 桌面端推回用户（深链直接进会议页时 store 可能还没同步）则补填
-const gateName = ref(props.mode === 'desktop' ? (getUser()?.name ?? '') : '')
+const gateName = ref(props.mode === 'desktop' ? (getUser()?.name ?? '') : (props.mobileBrowserJoin ? props.displayName?.trim() ?? '' : ''))
 if (props.mode === 'desktop') {
   onDesktopUser((user) => {
     if (!gateName.value.trim()) {
@@ -341,6 +343,51 @@ async function prepareInviteJoin(): Promise<void> {
 }
 
 if (props.inviteJoin) void prepareInviteJoin()
+
+/** Mobile invite route reuses the authenticated cached nickname and skips only the generic join form. */
+async function prepareMobileBrowserJoin(): Promise<void> {
+  if (!props.mobileBrowserJoin || props.mode !== 'web') return
+  clearSession(props.roomName)
+  if (sanitizeMeetingId(props.roomName, 9).length !== 9) {
+    errorMsg.value = '会议号无效，无法加入'
+    return
+  }
+  const name = props.displayName?.trim() ?? ''
+  if (!name) {
+    errorMsg.value = '未找到登录昵称，请重新登录后加入会议'
+    return
+  }
+  gateName.value = name
+  joinChecking.value = true
+  errorMsg.value = ''
+  const pwd = joinPassword.value.trim()
+  try {
+    const meeting = await checkJoinMeeting(props.roomName, pwd)
+    displayName.value = name
+    if (meeting.passwordRequired && !pwd) {
+      errorMsg.value = '请输入会议密码'
+      needsJoin.value = true
+      return
+    }
+    password.value = pwd
+    saveSession({
+      roomName: props.roomName,
+      subject: props.subject || meeting.subject || '',
+      password: pwd,
+      displayName: name,
+      createdAt: Date.now(),
+      host: false,
+    })
+    needsJoin.value = false
+    setStatus('connecting')
+  } catch (error) {
+    errorMsg.value = (error as Error).message || '会议校验失败，无法加入'
+  } finally {
+    joinChecking.value = false
+  }
+}
+
+if (props.mobileBrowserJoin) void prepareMobileBrowserJoin()
 
 /**
  * 主持人令牌（JWT）：session 里有 hostKey 时（预创建/以主持人身份加入），
@@ -733,7 +780,7 @@ function submitJoin(): void {
     void acquireHostToken()
   }
 
-  if (props.inviteJoin) {
+  if (props.inviteJoin || props.mobileBrowserJoin) {
     void (async () => {
       joinChecking.value = true
       errorMsg.value = ''
@@ -3727,32 +3774,32 @@ onBeforeUnmount(() => {
     />
     <!-- 加入门：无本会话（直接打开分享链接的参会人）时，先收集昵称/可选密码；
          有密码时交给 JitsiFrame 自动解锁，无密码时直接进入公开会议。 -->
-    <div v-if="needsJoin && (inviteJoin || !errorMsg)" class="gate-panel">
+    <div v-if="needsJoin && (inviteJoin || mobileBrowserJoin || !errorMsg)" class="gate-panel">
       <div class="gate-card">
-        <div v-if="!inviteJoin" class="gate-card__hud">
+        <div v-if="!inviteJoin && !mobileBrowserJoin" class="gate-card__hud">
           <span>JOIN&nbsp;MEETING&nbsp;//&nbsp;SECURED</span>
           <span class="gate-card__hud-right">PASSWORD&nbsp;OPTIONAL</span>
         </div>
-        <h2 class="gate-card__title">{{ inviteJoin ? '输入会议密码' : '加入会议' }}</h2>
-        <p v-if="!inviteJoin" class="gate-card__desc">如果邀请信息包含密码，请填写后进入；无密码会议可直接加入</p>
-        <div v-if="!inviteJoin" class="gate-card__room">
+        <h2 class="gate-card__title">{{ (inviteJoin || (mobileBrowserJoin && errorMsg === '请输入会议密码')) ? '输入会议密码' : '加入会议' }}</h2>
+        <p v-if="!inviteJoin && !mobileBrowserJoin" class="gate-card__desc">如果邀请信息包含密码，请填写后进入；无密码会议可直接加入</p>
+        <div v-if="!inviteJoin && !mobileBrowserJoin" class="gate-card__room">
           <div class="gate-card__room-label">会议号</div>
           <div class="gate-card__room-value">{{ formatMeetingId(roomName) }}</div>
         </div>
         <!-- 只有 prejoin 关闭时系统才需要收集昵称；启用 prejoin 时由 Jitsi 自己的"用户名 + 加入"页收集 -->
-        <div v-if="!inviteJoin && !PREJOIN_ENABLED" class="field gate-card__field">
+        <div v-if="!inviteJoin && !mobileBrowserJoin && !PREJOIN_ENABLED" class="field gate-card__field">
           <label for="gate-name">你的昵称<span class="req">*</span></label>
           <input id="gate-name" v-model="gateName" type="text" maxlength="20" placeholder="你的姓名 / 昵称" @keyup.enter="submitJoin" />
         </div>
         <div class="field gate-card__field">
-          <label for="gate-pwd">{{ inviteJoin ? '会议密码' : '密码（可选）' }}</label>
+          <label for="gate-pwd">{{ inviteJoin || (mobileBrowserJoin && errorMsg === '请输入会议密码') ? '会议密码' : '密码（可选）' }}</label>
           <div class="pwd-row">
             <input
               id="gate-pwd"
               v-model="joinPassword"
               :type="joinVisible ? 'text' : 'password'"
               maxlength="16"
-              :placeholder="inviteJoin ? '请输入会议密码' : '有密码时填写'"
+              :placeholder="inviteJoin || (mobileBrowserJoin && errorMsg === '请输入会议密码') ? '请输入会议密码' : '有密码时填写'"
               @keyup.enter="submitJoin"
             />
             <button class="btn btn-ghost pwd-eye" type="button" @click="joinVisible = !joinVisible" :title="joinVisible ? '隐藏密码' : '显示密码'">
@@ -3760,9 +3807,17 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
-        <p v-if="inviteJoin && errorMsg" class="gate-card__error" role="alert">{{ errorMsg }}</p>
+        <p v-if="(inviteJoin || mobileBrowserJoin) && errorMsg" class="gate-card__error" role="alert">{{ errorMsg }}</p>
         <div class="gate-card__actions">
-          <button class="btn btn-primary gate-card__join" :disabled="joinChecking || (inviteJoin && !joinPassword.trim()) || (!inviteJoin && !PREJOIN_ENABLED && !gateName.trim())" @click="submitJoin">
+          <button
+            v-if="mobileBrowserJoin"
+            class="btn btn-primary gate-card__join"
+            :disabled="joinChecking || (errorMsg === '请输入会议密码' && !joinPassword.trim())"
+            @click="prepareMobileBrowserJoin"
+          >
+            {{ joinChecking ? '校验中…' : '加入会议' }}
+          </button>
+          <button v-else class="btn btn-primary gate-card__join" :disabled="joinChecking || (inviteJoin && !joinPassword.trim()) || (!inviteJoin && !PREJOIN_ENABLED && !gateName.trim())" @click="submitJoin">
             {{ joinChecking ? '校验中…' : '加入会议' }}
           </button>
           <button v-if="mode === 'web' && !inviteJoin" class="btn btn-ghost" @click="goHome">返回首页</button>
@@ -3808,6 +3863,7 @@ onBeforeUnmount(() => {
       :password="password"
       :jwt="hostToken ?? undefined"
       :theme="meetingTheme"
+      :mobile-browser-join="props.mobileBrowserJoin"
       :preserve-on-room-switch="preserveJitsiRoomSwitch"
       @joined="onJoined"
       @left="onLeft"

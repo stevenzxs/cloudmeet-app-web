@@ -13,9 +13,8 @@ const roomName = computed(() => sanitizeMeetingId(rawRoom.value, 9))
 const subject = computed(() => String(route.query.subject ?? '').trim())
 const desktopLink = computed(() => buildDesktopMeetingLink(roomName.value, subject.value))
 const webJoinRoute = computed(() => ({
-  name: 'meeting',
-  params: { roomName: roomName.value },
-  query: { subject: subject.value, inviteJoin: '1' },
+  name: 'mobile-meeting',
+  query: { room: roomName.value, subject: subject.value },
 }))
 const invalidInvite = computed(() => roomName.value.length !== 9)
 

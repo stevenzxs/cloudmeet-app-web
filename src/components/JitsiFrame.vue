@@ -37,11 +37,12 @@ const props = withDefaults(
     subject?: string
     password?: string
     displayName?: string
+    mobileBrowserJoin?: boolean
     preserveOnRoomSwitch?: boolean
     jwt?: string
     theme?: ThemeMode
   }>(),
-  { subject: '', password: '', displayName: '', preserveOnRoomSwitch: false, jwt: '', theme: 'dark' },
+  { subject: '', password: '', displayName: '', mobileBrowserJoin: false, preserveOnRoomSwitch: false, jwt: '', theme: 'dark' },
 )
 
 const emit = defineEmits<{
@@ -213,6 +214,7 @@ function buildJitsiConfigOverwrite(): JitsiConfigOverwrite {
     welcomePage: {
       disabled: true,
     },
+    ...(props.mobileBrowserJoin ? { disableDeepLinking: true } : {}),
     ...(isAndroidEmbed() ? buildAndroidWebViewConfigOverwrite() : {}),
   }
 }

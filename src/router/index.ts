@@ -56,6 +56,16 @@ const router = createRouter({
       }),
     },
     {
+      path: '/mobile',
+      name: 'mobile-meeting',
+      component: () => import('../views/MobileMeetingView.vue'),
+      meta: { requiresAuth: true },
+      props: (route) => ({
+        roomName: typeof route.query.room === 'string' ? route.query.room : '',
+        subject: typeof route.query.subject === 'string' ? route.query.subject : '',
+      }),
+    },
+    {
       // 桌面壳独立会议窗口专用页：与 Web 会议页完全分离，无返回/会议号/状态标签
       path: '/desktop/meeting/:roomName',
       name: 'desktop-meeting',
