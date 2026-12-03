@@ -600,7 +600,7 @@ async function init(): Promise<void> {
       CONNECTION_INDICATOR_AUTO_HIDE_ENABLED: true,
       CONNECTION_INDICATOR_AUTO_HIDE_TIMEOUT: 0,
       ...(isAndroidEmbed() ? { DISABLE_DOMINANT_SPEAKER_INDICATOR: true } : {}),
-      MOBILE_APP_PROMO: false,
+      MOBILE_APP_PROMO: true,
       APP_NAME: '云会议',
     },
     userInfo: { displayName: props.displayName || '参会者' },
