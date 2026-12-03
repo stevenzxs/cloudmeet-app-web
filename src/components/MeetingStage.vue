@@ -209,6 +209,7 @@ const shellCloseMenuTop = ref(12)
 const shellCloseMenuRight = ref(12)
 const fullscreen = ref(false)
 const fullscreenToolbarVisible = ref(false)
+const focusedMobileParticipantId = ref('')
 const androidToolbarHeight = ref(0)
 // 旧版 Electron 未发送标题栏高度时，兼容其 40px 自绘标题栏。
 let fullscreenTitlebarHeight = 40
@@ -232,7 +233,6 @@ const BANNER_FONT_OPTIONS: { label: string; value: string }[] = [
 ]
 const BANNER_OVERLAY_CLASS = 'cloudmeet-participant-banner'
 const BANNER_OVERLAY_HOST_CLASS = 'cloudmeet-participant-banner-host'
-
 function createDefaultMeetingBannerState(): MeetingBannerState {
   return {
     visible: false,
@@ -1343,6 +1343,185 @@ function getJitsiFrameWindow(): JitsiIframeWindow | null {
   } catch {
     return null
   }
+}
+
+const MOBILE_BROWSER_GALLERY_STYLE_ID = 'cloudmeet-mobile-browser-gallery'
+const MOBILE_GALLERY_FOCUS_STYLE_ID = 'cloudmeet-mobile-gallery-focus'
+
+function getMobileGalleryParticipantId(target: EventTarget | null): string {
+  const element = target instanceof Element
+    ? target.closest<HTMLElement>('[id^="participant_"], [id^="localVideoContainer"]')
+    : null
+  if (!element || element.id.startsWith('localVideoContainer')) return ''
+  const id = element.id.startsWith('participant_')
+    ? element.id.slice('participant_'.length)
+    : element.dataset.participantId || element.getAttribute('data-participant-id') || ''
+  return id && id !== localParticipantId.value ? id : ''
+}
+
+function syncMobileGalleryFocusStyle(): void {
+  const doc = getJitsiFrameDocument()
+  if (!doc?.head) return
+  let style = doc.getElementById(MOBILE_GALLERY_FOCUS_STYLE_ID) as HTMLStyleElement | null
+  if (!focusedMobileParticipantId.value) {
+    style?.remove()
+    return
+  }
+  if (!style) {
+    style = doc.createElement('style')
+    style.id = MOBILE_GALLERY_FOCUS_STYLE_ID
+    doc.head.appendChild(style)
+  }
+  style.textContent = `
+.filmstrip__videos, #localVideoContainer, #filmstripRemoteVideosContainer, .filmstrip { display: none !important; }
+#videospace, #largeVideoContainer, #largeVideoWrapper, #largeVideo {
+  position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important;
+  max-width: none !important; max-height: none !important; background: #000 !important;
+}
+#largeVideo { object-fit: contain !important; }
+`
+}
+
+function handleMobileGalleryFullscreenChange(): void {
+  if (!document.fullscreenElement) {
+    const previousParticipantId = focusedMobileParticipantId.value
+    focusedMobileParticipantId.value = ''
+    syncMobileGalleryFocusStyle()
+    try {
+      if (previousParticipantId) jitsiApi.value?.executeCommand('pinParticipant', null)
+      jitsiApi.value?.executeCommand('setTileView', true)
+    } catch {
+      // The iframe may already be closing; the next style/layout sync restores the gallery if possible.
+    }
+    scheduleMobileBrowserGalleryStyleSync()
+  }
+}
+
+function handleMobileGalleryVideoDoubleClick(event: MouseEvent): void {
+  if (!props.mobileBrowserJoin || props.mode !== 'web') return
+  const participantId = getMobileGalleryParticipantId(event.target)
+  const root = meetingStageRoot.value
+  if (!participantId || !root) return
+  event.preventDefault()
+  event.stopPropagation()
+  const api = jitsiApi.value
+  if (!api) return
+  focusedMobileParticipantId.value = participantId
+  syncMobileGalleryFocusStyle()
+  try {
+    api.executeCommand('setTileView', false)
+    api.executeCommand('pinParticipant', participantId)
+  } catch {
+    focusedMobileParticipantId.value = ''
+    syncMobileGalleryFocusStyle()
+    return
+  }
+  void root.requestFullscreen().catch(() => {
+    focusedMobileParticipantId.value = ''
+    syncMobileGalleryFocusStyle()
+    scheduleMobileBrowserGalleryStyleSync()
+  })
+}
+
+function ensureMobileBrowserGalleryStyle(): void {
+  if (!props.mobileBrowserJoin || props.mode !== 'web') return
+  const doc = getJitsiFrameDocument()
+  if (!doc?.head) return
+  let style = doc.getElementById(MOBILE_BROWSER_GALLERY_STYLE_ID) as HTMLStyleElement | null
+  if (!style) {
+    style = doc.createElement('style')
+    style.id = MOBILE_BROWSER_GALLERY_STYLE_ID
+    doc.head.appendChild(style)
+  }
+  style.textContent = `
+html, body, #react, #react > div, #videospace, #largeVideoContainer {
+  width: 100% !important; height: 100% !important; min-height: 0 !important;
+}
+#videospace { position: relative !important; overflow: hidden !important; }
+.filmstrip__videos.remote-videos {
+  position: absolute !important; inset: 0 !important; align-content: start !important; gap: 10px !important;
+  display: flex !important; flex-wrap: wrap !important; justify-content: center !important; align-items: flex-start !important;
+  overflow-x: hidden !important; overflow-y: auto !important; padding: 12px 12px 88px !important;
+  box-sizing: border-box !important;
+}
+.filmstrip__videos.remote-videos [id^="participant_"] {
+  position: relative !important; inset: auto !important; flex: 0 0 var(--cloudmeet-mobile-tile-width) !important;
+  width: var(--cloudmeet-mobile-tile-width) !important; height: var(--cloudmeet-mobile-tile-height) !important;
+  max-width: 100% !important; margin: 0 5px 10px !important; transform: none !important;
+}
+#localVideoContainer {
+  position: absolute !important; top: 12px !important; right: 12px !important; left: auto !important; bottom: auto !important;
+  width: min(28vw, 132px) !important; height: auto !important; aspect-ratio: 16 / 9 !important; z-index: 1000 !important;
+  border: 2px solid rgba(255,255,255,.9) !important; border-radius: 10px !important; overflow: hidden !important;
+  box-shadow: 0 4px 18px rgba(0,0,0,.35) !important;
+}
+`
+  if (!doc.documentElement.dataset.cloudmeetMobileGalleryListener) {
+    doc.addEventListener('dblclick', handleMobileGalleryVideoDoubleClick, true)
+    doc.documentElement.dataset.cloudmeetMobileGalleryListener = 'true'
+  }
+}
+
+function getMobileGalleryColumnCount(width: number, height: number): number {
+  return height > width ? 1 : 2
+}
+
+function applyMobileBrowserGalleryDimensions(): void {
+  if (!props.mobileBrowserJoin || props.mode !== 'web') return
+  const api = jitsiApi.value
+  const frame = api?.getIFrame()
+  const store = getJitsiFrameWindow()?.APP?.store
+  if (!api || !frame || !store || typeof store.dispatch !== 'function') return
+  const dispatch = store.dispatch.bind(store)
+  const viewportWidth = frame.contentWindow?.innerWidth ?? frame.clientWidth
+  const viewportHeight = frame.contentWindow?.innerHeight ?? frame.clientHeight
+  if (viewportWidth <= 0 || viewportHeight <= 0) return
+  void getDefaultLayoutPollingParticipantIds(api).then((participants) => {
+    if (jitsiApi.value !== api || focusedMobileParticipantId.value) return
+    const latestWidth = frame.contentWindow?.innerWidth ?? frame.clientWidth
+    const latestHeight = frame.contentWindow?.innerHeight ?? frame.clientHeight
+    if (latestWidth <= 0 || latestHeight <= 0) return
+    const latestColumns = getMobileGalleryColumnCount(latestWidth, latestHeight)
+    const totalTiles = Math.max(latestColumns, participants.length)
+    const width = Math.max(1, Math.floor(Math.min(
+      (latestWidth - 48 - (latestColumns - 1) * STRICT_GRID_TILE_MARGIN) / latestColumns,
+      latestHeight - 24,
+    )))
+    const height = Math.max(1, Math.floor(width / STRICT_GRID_ASPECT_RATIO))
+    const doc = getJitsiFrameDocument()
+    doc?.documentElement.style.setProperty('--cloudmeet-mobile-tile-width', `${width}px`)
+    doc?.documentElement.style.setProperty('--cloudmeet-mobile-tile-height', `${height}px`)
+    const rows = Math.ceil(totalTiles / latestColumns)
+    dispatch({
+      type: 'SET_TILE_VIEW_DIMENSIONS',
+      dimensions: {
+        gridDimensions: { columns: latestColumns, rows },
+        thumbnailSize: { width, height },
+        filmstripWidth: latestWidth,
+        filmstripHeight: Math.max(latestHeight, rows * (height + STRICT_GRID_TILE_MARGIN)),
+        hasScroll: totalTiles > latestColumns,
+      },
+    })
+    ensureMobileBrowserGalleryStyle()
+  }).catch(() => undefined)
+}
+
+function removeMobileBrowserGalleryStyle(): void {
+  const doc = getJitsiFrameDocument()
+  doc?.getElementById(MOBILE_BROWSER_GALLERY_STYLE_ID)?.remove()
+  doc?.getElementById(MOBILE_GALLERY_FOCUS_STYLE_ID)?.remove()
+  if (doc?.documentElement.dataset.cloudmeetMobileGalleryListener) {
+    doc.removeEventListener('dblclick', handleMobileGalleryVideoDoubleClick, true)
+    delete doc.documentElement.dataset.cloudmeetMobileGalleryListener
+  }
+}
+
+function scheduleMobileBrowserGalleryStyleSync(): void {
+  if (!props.mobileBrowserJoin || props.mode !== 'web') return
+  window.requestAnimationFrame(() => {
+    ensureMobileBrowserGalleryStyle()
+    applyMobileBrowserGalleryDimensions()
+  })
 }
 
 function removeMeetingBannerOverlay(participantId?: string, doc = getJitsiFrameDocument()): void {
@@ -2540,6 +2719,12 @@ function setupMeetingApiListeners(api: JitsiMeetExternalAPI): void {
     participantCount.value = Math.max(0, participantCount.value - 1)
     const participantId = getParticipantId(participant)
     if (participantId) {
+      if (focusedMobileParticipantId.value === participantId) {
+        focusedMobileParticipantId.value = ''
+        if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined)
+        syncMobileGalleryFocusStyle()
+        scheduleMobileBrowserGalleryStyleSync()
+      }
       videoMutedParticipantIds.delete(participantId)
       trackStableTileOrderLeave(participantId)
       removeParticipantMeetingBannerState(participantId)
@@ -3741,6 +3926,10 @@ onMounted(() => {
   // Data-channel notifications are an acceleration, not the only recovery path.
   meetingSubjectRefreshTimer = window.setInterval(() => { void refreshMeetingSubject() }, 10_000)
   startMeetingStageResizeObserver()
+  window.addEventListener('orientationchange', scheduleMobileBrowserGalleryStyleSync)
+  window.addEventListener('resize', scheduleMobileBrowserGalleryStyleSync)
+  document.addEventListener('fullscreenchange', handleMobileGalleryFullscreenChange)
+  scheduleMobileBrowserGalleryStyleSync()
   window.addEventListener('message', handleDesktopShellMessage)
   if (props.mode === 'desktop' && window.parent !== window) {
     window.parent.postMessage({ type: 'cloudmeet-request-fullscreen-state' }, '*')
@@ -3754,6 +3943,11 @@ onBeforeUnmount(() => {
   window.removeEventListener('message', handleDesktopShellMessage)
   recordingTranscodes.clear()
   stopMeetingStageResizeObserver()
+  window.removeEventListener('orientationchange', scheduleMobileBrowserGalleryStyleSync)
+  window.removeEventListener('resize', scheduleMobileBrowserGalleryStyleSync)
+  document.removeEventListener('fullscreenchange', handleMobileGalleryFullscreenChange)
+  if (document.fullscreenElement === meetingStageRoot.value) void document.exitFullscreen().catch(() => undefined)
+  removeMobileBrowserGalleryStyle()
   clearJitsiWindowResizeRefreshTimers()
   void stopLocalRecording({ silent: true })
   rejectDesktopRecordingRequests()
