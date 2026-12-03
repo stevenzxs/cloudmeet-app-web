@@ -27,6 +27,7 @@ const missingDisplayName = !displayName
       :subject="props.subject"
       :display-name="displayName"
       mobile-browser-join
+      mobile-browser-toolbar
     />
   </main>
 </template>

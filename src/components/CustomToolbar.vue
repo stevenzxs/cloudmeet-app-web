@@ -5,6 +5,7 @@ import { getCameraState } from '../utils/cameraState'
 
 const props = defineProps<{
   api: JitsiMeetExternalAPI | null
+  mobileBrowserToolbar?: boolean
    /** 由父组件读取 Jitsi 实际角色，不可传本地 host 标记或 JWT 存在状态。 */
   initialModerator?: boolean
   /** 本地参与者 id（videoConferenceJoined 提供），用于过滤 participantRoleChanged，只看自己的角色变化。 */
@@ -40,6 +41,9 @@ const videoMuted = computed(() => cameraState.value?.muted.value ?? true)
 const cameraFeedback = ref('')
 let cameraFeedbackTimer: number | undefined
 const screenSharing = ref(false)
+const screenShareSupported = computed(() =>
+  typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getDisplayMedia === 'function',
+)
 // 暂停共享态：推流已停止但共享会话未结束（桌面壳悬浮条可恢复/彻底停止）。
 const sharePaused = ref(false)
 const chatOpen = ref(false)
@@ -559,6 +563,7 @@ watch(videoMuted, (muted) => {
 })
 
 function toggleScreenShare(): void {
+  if (!screenShareSupported.value && !screenSharing.value) return
   if (screenShareBlockedByOther.value) return
   if (androidEmbed && window.parent !== window) {
     window.parent.postMessage({ type: 'cloudmeet-android-share-menu' }, '*')
@@ -589,6 +594,17 @@ function toggleMobileMore(): void {
     requestAudioRoutes()
   }
   notifyShellFullscreenToggleAvailability()
+}
+
+function openMobileMeetingAction(action: 'share' | 'participants' | 'chat' | 'invite' | 'banner' | 'recording' | 'polling'): void {
+  closeMobileMore()
+  if (action === 'share') toggleScreenShare()
+  else if (action === 'participants') toggleParticipants()
+  else if (action === 'chat') toggleChat()
+  else if (action === 'invite') handleInvite()
+  else if (action === 'banner') handleBannerSettings()
+  else if (action === 'recording') handleRecordingToggle()
+  else handleTilePollingToggle()
 }
 
 function closeMobileMore(): void {
@@ -734,6 +750,50 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="custom-toolbar">
+    <template v-if="mobileBrowserToolbar">
+      <div class="toolbar-mobile-primary">
+        <button class="toolbar-btn" :class="audioMuted ? 'toolbar-btn--muted' : 'toolbar-btn--on'" :title="audioMuted ? '取消静音' : '静音'" @click="toggleAudio">
+          <svg class="toolbar-btn__icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v4" /><line v-if="audioMuted" x1="3" y1="3" x2="21" y2="21" /></svg>
+          <span class="toolbar-btn__label">{{ audioMuted ? '取消静音' : '静音' }}</span>
+        </button>
+        <button class="toolbar-btn" :class="videoMuted ? 'toolbar-btn--muted' : 'toolbar-btn--on'" :title="videoMuted ? '开启视频' : '关闭视频'" @click="toggleVideo">
+          <svg class="toolbar-btn__icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="12" height="12" rx="2" /><path d="M14 10l6-3v10l-6-3" /><line v-if="videoMuted" x1="3" y1="3" x2="21" y2="21" /></svg>
+          <span class="toolbar-btn__label">{{ videoMuted ? '开启视频' : '关闭视频' }}</span>
+        </button>
+        <button class="toolbar-btn" :class="{ 'toolbar-btn--on': mobileMoreOpen }" type="button" title="更多" :aria-expanded="mobileMoreOpen" @click.stop="toggleMobileMore">
+          <svg class="toolbar-btn__icon" width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg>
+          <span class="toolbar-btn__label">更多</span>
+        </button>
+        <button class="toolbar-btn toolbar-btn--hangup" :class="{ 'toolbar-btn--end-open': endMenuOpen }" :title="endMenuOpen ? '取消' : '结束会议'" @click="toggleEndMenu">
+          <svg v-if="!endMenuOpen" class="toolbar-btn__icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" /></svg>
+          <span class="toolbar-btn__label">{{ endMenuOpen ? '取消' : '结束会议' }}</span>
+        </button>
+      </div>
+      <Teleport to="body">
+        <div v-if="mobileMoreOpen" class="mobile-more-layer" @pointerdown.stop @touchstart.stop @click.self="closeMobileMore">
+          <section class="mobile-more-sheet" role="dialog" aria-modal="true" aria-label="更多功能">
+            <div class="mobile-more-sheet__grabber"></div>
+            <header class="mobile-more-sheet__header"><span>更多</span><button class="mobile-more-sheet__close" type="button" aria-label="关闭" @click.stop="closeMobileMore">×</button></header>
+            <button class="mobile-more-action" type="button" :disabled="screenShareBlockedByOther || (!screenShareSupported && !screenSharing)" :title="!screenShareSupported && !screenSharing ? '当前浏览器不支持屏幕共享' : screenShareBlockedByOther ? '已有用户正在共享屏幕' : ''" @click="openMobileMeetingAction('share')"><span>{{ screenSharing ? '停止共享' : '共享屏幕' }}</span><span v-if="!screenShareSupported && !screenSharing" class="mobile-more-action__hint">当前浏览器不支持</span><span v-else-if="screenShareBlockedByOther" class="mobile-more-action__hint">其他人正在共享</span></button>
+            <button class="mobile-more-action" :class="{ 'mobile-more-action--active': participantsOpen }" type="button" @click="openMobileMeetingAction('participants')">成员（{{ participantCount }}）</button>
+            <button class="mobile-more-action" :class="{ 'mobile-more-action--active': chatOpen }" type="button" @click="openMobileMeetingAction('chat')">聊天</button>
+            <button v-if="moderator" class="mobile-more-action" type="button" @click="openMobileMeetingAction('invite')">邀请</button>
+            <button v-if="moderator" class="mobile-more-action" type="button" @click="openMobileMeetingAction('banner')">{{ bannerVisible ? '编辑电子屏' : '设置电子屏' }}</button>
+            <button v-if="recordingAvailable" class="mobile-more-action" type="button" :disabled="recordingBusy" @click="openMobileMeetingAction('recording')">{{ recording ? '结束录制' : '录屏' }}</button>
+            <button v-if="tilePollingVisible" class="mobile-more-action" type="button" :disabled="!tilePollingAvailable" @click="openMobileMeetingAction('polling')">{{ tilePollingEnabled ? '关闭轮询' : '轮询' }}</button>
+            <div v-if="devices.audioInput?.length || devices.audioOutput?.length || devices.videoInput?.length" class="mobile-more-device-list">
+              <div v-if="devices.audioInput?.length" class="mobile-more-sheet__section-title">麦克风</div>
+              <button v-for="device in devices.audioInput ?? []" :key="'mobile-mic-' + device.deviceId" class="mobile-more-action" type="button" @click="selectDevice('audioInput', device.deviceId || '')">{{ device.label || '麦克风' }}<span v-if="selectedAudioInput === device.deviceId">✓</span></button>
+              <div v-if="devices.audioOutput?.length" class="mobile-more-sheet__section-title">扬声器</div>
+              <button v-for="device in devices.audioOutput ?? []" :key="'mobile-speaker-' + device.deviceId" class="mobile-more-action" type="button" @click="selectDevice('audioOutput', device.deviceId || '')">{{ device.label || '扬声器' }}<span v-if="selectedAudioOutput === device.deviceId">✓</span></button>
+              <div v-if="devices.videoInput?.length" class="mobile-more-sheet__section-title">摄像头</div>
+              <button v-for="(device, index) in devices.videoInput ?? []" :key="'mobile-camera-' + device.deviceId" class="mobile-more-action" type="button" @click="switchMobileCamera(device.deviceId || '')">{{ getMobileCameraLabel(device, index) }}<span v-if="selectedVideoInput === device.deviceId">✓</span></button>
+            </div>
+          </section>
+        </div>
+      </Teleport>
+    </template>
+    <div v-else class="toolbar-standard">
     <!-- 静音：未静音=正常麦克风+蓝色高亮"静音"；已静音=斜杠麦克风+红色"取消静音"。
          右侧小箭头打开设备选择（麦克风/扬声器），选择弹窗固定在按钮正上方。 -->
     <div class="toolbar-split">
@@ -1210,6 +1270,7 @@ onBeforeUnmount(() => {
     <Teleport to="body">
       <span v-if="androidEmbed && cameraFeedback" class="camera-feedback" role="status">{{ cameraFeedback }}</span>
     </Teleport>
+    </div>
   </div>
 </template>
 
@@ -1228,6 +1289,67 @@ onBeforeUnmount(() => {
   border-top: 1px solid var(--line);
   flex-shrink: 0;
   z-index: 20;
+}
+
+.toolbar-standard {
+  display: contents;
+}
+
+.toolbar-mobile-primary {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  width: 100%;
+  min-width: 0;
+}
+
+.custom-toolbar:has(.toolbar-mobile-primary) {
+  gap: 0;
+}
+
+.toolbar-mobile-primary .toolbar-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 8px 2px;
+  gap: 4px;
+}
+
+.toolbar-mobile-primary .end-trigger-wrap {
+  margin-left: 0;
+}
+
+.toolbar-mobile-primary .toolbar-btn__label {
+  max-width: 100%;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.mobile-more-action {
+  width: 100%;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-hi);
+  text-align: left;
+  font: inherit;
+}
+
+.mobile-more-action:disabled {
+  opacity: .45;
+}
+
+.mobile-more-action--active {
+  background: rgba(148, 163, 184, .12);
+}
+
+.mobile-more-action__hint {
+  color: var(--text-mid);
+  font-size: 12px;
 }
 
 .toolbar-btn {
@@ -1473,6 +1595,63 @@ onBeforeUnmount(() => {
 /* Keep the full selector inside :global: trailing descendants are dropped by the SFC compiler. */
 :global(html.android-embed .mobile-more-trigger) {
   min-width: 62px;
+}
+
+:global(.mobile-more-layer) {
+  position: fixed;
+  inset: 0;
+  z-index: 180;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 10px max(10px, env(safe-area-inset-bottom, 0px));
+  background: rgba(15, 23, 42, 0.36);
+}
+
+:global(.mobile-more-sheet) {
+  width: min(100%, 420px);
+  max-height: min(75dvh, 620px);
+  overflow-y: auto;
+  padding: 10px 14px 16px;
+  border-radius: 14px 14px 0 0;
+  background: var(--panel-solid);
+  box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.42);
+  animation: toolbar-more-sheet-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+:global(.mobile-more-sheet__grabber) {
+  width: 38px;
+  height: 4px;
+  margin: 0 auto 10px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.45);
+}
+
+:global(.mobile-more-sheet__header) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 42px;
+  color: var(--text-hi);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+:global(.mobile-more-sheet__close) {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-mid);
+  font-size: 24px;
+  line-height: 1;
+}
+
+:global(.mobile-more-sheet__section-title) {
+  margin: 8px 0;
+  color: var(--text-low);
+  font-size: 12px;
 }
 
 :global(html.android-embed .mobile-more-layer) {

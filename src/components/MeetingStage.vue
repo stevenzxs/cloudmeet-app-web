@@ -47,6 +47,7 @@ const props = withDefaults(
     displayName?: string
     inviteJoin?: boolean
     mobileBrowserJoin?: boolean
+    mobileBrowserToolbar?: boolean
     /** web: 顶栏/分享弹窗由父级负责; desktop: 关闭即关窗、邀请复制反馈在页内 */
     mode?: 'web' | 'desktop'
   }>(),
@@ -3985,6 +3986,7 @@ onBeforeUnmount(() => {
         v-if="status === 'joined' && jitsiApi"
         ref="customToolbar"
         :api="jitsiApi"
+        :mobile-browser-toolbar="props.mobileBrowserToolbar"
         :initial-moderator="localModerator"
         :local-participant-id="localParticipantId"
         :banner-visible="bannerVisible"
