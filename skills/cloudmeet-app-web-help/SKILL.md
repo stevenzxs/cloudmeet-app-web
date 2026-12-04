@@ -1,6 +1,6 @@
 ---
 name: cloudmeet-app-web-help
-description: Use when the user asks to release or deploy CloudMeet App Web through GitHub Actions, check the app-web release workflow, inspect release status, or deploy a published Web asset.
+description: Use whenever the user invokes this skill or asks to build, release, publish, check, or deploy CloudMeet App Web. If they do not explicitly limit the request to checking status or deploying a named existing version, default to starting the version-allocation → build → GitHub Release workflow, monitor it to completion, then ask whether they want deployment.
 ---
 
 # CloudMeet App Web Release and Deployment
@@ -14,6 +14,19 @@ description: Use when the user asks to release or deploy CloudMeet App Web throu
 - The release workflow does not deploy. A release is not authorization to change a server.
 
 ## Release workflow
+
+### Default behavior when invoked
+
+Treat an invocation of this skill by name, or a general request to release/publish/build a Web release, as authorization to run the release workflow. Do not begin by asking whether the user wants a release, status check, or deployment. The normal sequence is:
+
+1. Allocate the next version through the workflow.
+2. Build and publish the Release using that allocated commit.
+3. Wait for and inspect the exact Actions run until all jobs reach a terminal state.
+4. If successful, report the version, asset, and Release URL; only then ask whether the user wants deployment.
+
+This authorization covers the workflow's documented version-ledger commit/push and GitHub Release creation. It does **not** authorize remote server changes.
+
+Honor explicit narrower requests: for “check status” only, inspect the requested run without starting a new one; for deployment of a named already-published version, follow the deployment section without creating a new release. If the user explicitly asks to deploy a new release, complete and verify the release first, then gather and confirm deployment target details.
 
 1. When workflow availability is unknown, use GitHub Actions MCP to list workflows for `stevenzxs/jitsi-meet-web` and verify `release-app-web.yml` is active.
 2. Trigger exactly once with `tools["github-actions"].trigger_workflow({ owner: "stevenzxs", repo: "jitsi-meet-web", workflow_id: "release-app-web.yml", ref: "main" })`; do not substitute a branch or dispatch a duplicate run.
