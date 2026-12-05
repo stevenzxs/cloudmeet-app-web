@@ -5,18 +5,6 @@ COPY package*.json ./
 RUN npm ci
 
 COPY . .
-ARG VITE_JITSI_SERVER
-ARG VITE_API_BASE_URL=
-ARG VITE_API_PREFIX=/mapi
-ARG VITE_PREJOIN_ENABLED=false
-ARG VITE_DESKTOP_PROTOCOL=cloudmeet
-
-ENV VITE_JITSI_SERVER=$VITE_JITSI_SERVER \
-    VITE_API_BASE_URL=$VITE_API_BASE_URL \
-    VITE_API_PREFIX=$VITE_API_PREFIX \
-    VITE_PREJOIN_ENABLED=$VITE_PREJOIN_ENABLED \
-    VITE_DESKTOP_PROTOCOL=$VITE_DESKTOP_PROTOCOL
-
 # 小内存机器（2G）防 OOM：限制 vite 构建堆内存
 ENV NODE_OPTIONS=--max-old-space-size=1024
 
@@ -26,5 +14,9 @@ FROM nginx:1.30.6-alpine@sha256:583b7f2fce1cdb8da5ad5c39ebd3c33b98b87d493190e548
 
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist/ /usr/share/nginx/html/cm/
+COPY scripts/runtime-config.mjs /usr/local/bin/runtime-config.mjs
+COPY docker-entrypoint.sh /usr/local/bin/cloudmeet-entrypoint.sh
+RUN chmod +x /usr/local/bin/cloudmeet-entrypoint.sh
+ENTRYPOINT ["/usr/local/bin/cloudmeet-entrypoint.sh"]
 
 EXPOSE 80

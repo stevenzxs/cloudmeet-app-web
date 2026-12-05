@@ -33,15 +33,29 @@ function normalizeProtocol(value: string): string {
   return value.trim().replace(/:\/?\/?$/, '')
 }
 
+interface RuntimeAppConfig {
+  jitsiServer?: string
+  apiBaseUrl?: string
+  apiPrefix?: string
+  prejoinEnabled?: boolean
+  desktopProtocol?: string
+}
+
+declare global {
+  interface Window { __APP_CONFIG__?: RuntimeAppConfig }
+}
+
+const runtimeConfig = typeof window === 'undefined' ? undefined : window.__APP_CONFIG__
+
 export const appConfig = {
-  apiBaseUrl: trimTrailingSlash((import.meta.env.VITE_API_BASE_URL as string) || ''),
-  apiPrefix: normalizePathPrefix((import.meta.env.VITE_API_PREFIX as string) || '/mapi'),
-  desktopProtocol: normalizeProtocol((import.meta.env.VITE_DESKTOP_PROTOCOL as string) || 'cloudmeet'),
+  apiBaseUrl: trimTrailingSlash(runtimeConfig?.apiBaseUrl ?? (import.meta.env.VITE_API_BASE_URL as string) ?? ''),
+  apiPrefix: normalizePathPrefix(runtimeConfig?.apiPrefix ?? (import.meta.env.VITE_API_PREFIX as string) ?? '/mapi'),
+  desktopProtocol: normalizeProtocol(runtimeConfig?.desktopProtocol ?? (import.meta.env.VITE_DESKTOP_PROTOCOL as string) ?? 'cloudmeet'),
   jitsiServerUrl: resolveJitsiServerUrl(
-    (import.meta.env.VITE_JITSI_SERVER as string) || '',
+    runtimeConfig?.jitsiServer ?? (import.meta.env.VITE_JITSI_SERVER as string) ?? '',
     typeof window === 'undefined' ? '' : window.location.origin,
   ),
-  prejoinEnabled: (import.meta.env.VITE_PREJOIN_ENABLED as string) === 'true',
+  prejoinEnabled: runtimeConfig?.prejoinEnabled ?? (import.meta.env.VITE_PREJOIN_ENABLED as string) === 'true',
 }
 
 /** Jitsi External API 需要裸域名，不能传带协议的 URL。 */

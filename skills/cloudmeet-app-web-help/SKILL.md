@@ -10,6 +10,8 @@ description: Use whenever the user invokes this skill or asks to build, release,
 - Repository: `stevenzxs/jitsi-meet-web` (local project directory: `cloudmeet-app-web`).
 - Workflow: `.github/workflows/release-app-web.yml`.
 - Release assets: `cloudmeet-app-web-<version>.tar.gz` containing built static `dist` files only, and a matching `.tar.gz.sha256` checksum sidecar.
+- The same workflow publishes a reusable GHCR image from the allocated commit using the runtime-config-capable root `Dockerfile`, for `linux/amd64` and `linux/arm64`. It uses no deployment-specific build args. Image tags are `ghcr.io/stevenzxs/jitsi-meet-web:<version>` and `:v<version>`; the immutable image digest is included in the Release notes and Actions summary. Prefer `@sha256:<digest>` where immutable pinning is needed.
+- Configure the image at container runtime, not during image build. The entrypoint writes runtime configuration from all five supported variables: `VITE_JITSI_SERVER`, `VITE_API_BASE_URL`, `VITE_API_PREFIX`, `VITE_PREJOIN_ENABLED`, and `VITE_DESKTOP_PROTOCOL`. Supply them through deployment environment configuration (or an environment file/secret manager as appropriate); do not bake deployment values or secrets into the image. The frontend's current defaults apply where runtime values are omitted.
 - The workflow allocates the next numeric version from `deploy/version-ledger.json`, commits/pushes it, builds the allocated commit in GitHub Actions, and creates a GitHub Release. Normal deployment reuses that exact release asset; do not rebuild locally.
 - The release workflow does not deploy. A release is not authorization to change a server.
 
@@ -20,7 +22,7 @@ description: Use whenever the user invokes this skill or asks to build, release,
 Treat an invocation of this skill by name, or a general request to release/publish/build a Web release, as authorization to run the release workflow. Do not begin by asking whether the user wants a release, status check, or deployment. The normal sequence is:
 
 1. Allocate the next version through the workflow.
-2. Build and publish the Release using that allocated commit.
+2. Build and publish the Release archive/checksum and multi-platform GHCR image using that allocated commit.
 3. Wait for and inspect the exact Actions run until all jobs reach a terminal state.
 4. If successful, report the version, asset, and Release URL; only then ask whether the user wants deployment.
 
@@ -31,7 +33,7 @@ Honor explicit narrower requests: for “check status” only, inspect the reque
 1. When workflow availability is unknown, use GitHub Actions MCP to list workflows for `stevenzxs/jitsi-meet-web` and verify `release-app-web.yml` is active.
 2. Trigger exactly once with `tools["github-actions"].trigger_workflow({ owner: "stevenzxs", repo: "jitsi-meet-web", workflow_id: "release-app-web.yml", ref: "main" })`; do not substitute a branch or dispatch a duplicate run.
 3. Record the returned run ID and URL. Monitor that exact run via `tools["github-actions"].get_run({ owner: "stevenzxs", repo: "jitsi-meet-web", run_id })` until terminal. Dispatch acceptance, allocation success, or build success alone does not establish release success; all jobs including `publish-release` must succeed.
-4. On success, report the immutable version, asset name, and Release/run URLs. Do not deploy unless the user explicitly asks.
+4. On success, report the immutable version, both archive assets, GHCR version tag(s) and digest, and Release/run URLs. Do not deploy unless the user explicitly asks.
 5. On failure, report the failed job and error details. The allocation job may already have committed and pushed the version, so never automatically retry or claim the version was not consumed.
 
 ## Explicit deployment via ssh-mcp-server only
@@ -51,4 +53,4 @@ Use this section only after the user explicitly requests deployment. Never infer
 - No automatic deployment after release; no automatic duplicate release dispatch after failure.
 - No remote mutation before the user explicitly confirms profile, host, target directory, compose/service update procedure, and version.
 - A non-ready SSH test, failed upload, failed extraction/update/restart, or unverifiable service is a stop condition. Report the partial outcome; do not silently retry or choose another server.
-- Keep the GitHub Release archive limited to static build output. Runtime configuration, `.env`, source files, `node_modules`, database data, and secrets remain external.
+- Keep the GitHub Release archive limited to static build output. Runtime configuration, `.env`, source files, `node_modules`, database data, and secrets remain external; the GHCR image is deployment-neutral and receives the five VITE values only at runtime.
