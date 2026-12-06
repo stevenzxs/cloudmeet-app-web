@@ -4,7 +4,7 @@ const { join } = require('node:path')
 const vm = require('node:vm')
 
 const source = readFileSync(join(__dirname, '../src/components/MeetingStage.vue'), 'utf8')
-const match = source.match(/function syncDesktopFullscreenMainVideoStyle\(\): void \{([\s\S]*?doc.head.appendChild\(style\))\n\}/)
+const match = source.match(/function syncDesktopFullscreenMainVideoStyle\(\): void \{([\s\S]*?doc\.head\.appendChild\(style\))\r?\n\}/)
 assert.ok(match, 'Desktop fullscreen main-video style sync must exist')
 const nodes = new Map()
 const doc = {

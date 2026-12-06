@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "node scripts/run-regression.cjs",
-    "verify": "npm test && npm run build && npm run check:webview-syntax",
+    "verify": "npm run build && npm test && npm run check:webview-syntax",
     "dev": "vite",
     "build": "vue-tsc -b && vite build",
     "preview": "vite preview",

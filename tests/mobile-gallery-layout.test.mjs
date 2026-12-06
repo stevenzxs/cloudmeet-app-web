@@ -16,7 +16,10 @@ test('mobile tile view changes restore gallery without recursively scheduling re
 
 test('mobile browser gallery uses portrait and landscape columns with a scrollable remote grid and local overlay', () => {
   assert.match(source, /function ensureMobileBrowserGalleryStyle\(\): void \{\s*if \(!props\.mobileBrowserJoin \|\| props\.mode !== 'web'\) return/)
-  const css = source.match(/style\.textContent = `([\s\S]*?)`\n\s*if \(!doc\.documentElement\.dataset\.cloudmeetMobileGalleryListener\)/)?.[1]
+  const galleryStyleStart = source.indexOf('function ensureMobileBrowserGalleryStyle(): void {')
+  const galleryStyleEnd = source.indexOf('function getMobileGalleryColumnCount(', galleryStyleStart)
+  const galleryStyle = source.slice(galleryStyleStart, galleryStyleEnd)
+  const css = galleryStyle?.match(/style\.textContent = `([\s\S]*?)`/)?.[1]
   assert.ok(css, 'mobile gallery CSS should exist')
   assert.match(css, /overflow-y:\s*auto/)
   assert.match(css, /position:\s*absolute/)
