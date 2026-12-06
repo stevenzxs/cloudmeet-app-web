@@ -164,5 +164,6 @@ jobs:
           VERSION: ${{ needs.allocate.outputs.version }}
           IMAGE: ${{ needs.publish-image.outputs.image }}
           IMAGE_DIGEST: ${{ needs.publish-image.outputs.digest }}
-        run: gh release create "v${VERSION}" "cloudmeet-app-web-${VERSION}.tar.gz" "cloudmeet-app-web-${VERSION}.tar.gz.sha256" --title "CloudMeet App Web ${VERSION}" --notes "Versioned CloudMeet App Web static asset archive. SHA-256 digest is published alongside the archive. Multi-platform container: ${IMAGE}:${VERSION} (also ${IMAGE}:v${VERSION}); immutable digest: ${IMAGE}@${IMAGE_DIGEST}. Runtime configuration is provided separately at deployment time."
+        run: |
+          gh release create "v${VERSION}" "cloudmeet-app-web-${VERSION}.tar.gz" "cloudmeet-app-web-${VERSION}.tar.gz.sha256" --title "CloudMeet App Web ${VERSION}" --notes "Versioned CloudMeet App Web static asset archive. SHA-256 digest is published alongside the archive. Multi-platform container: ${IMAGE}:${VERSION} (also ${IMAGE}:v${VERSION}); immutable digest: ${IMAGE}@${IMAGE_DIGEST}. Runtime configuration is provided separately at deployment time."
         working-directory: ${{ github.workspace }}
