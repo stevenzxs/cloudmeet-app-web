@@ -28,6 +28,11 @@ test('runtime config entrypoint uses envsubst and does not require Node at runti
   assert.doesNotMatch(dockerfile, /COPY scripts\/runtime-config\.mjs \/usr\/local\/bin\/runtime-config\.mjs/)
 })
 
+test('Docker image keeps Nginx running in the foreground by default', () => {
+  const dockerfile = readFileSync(new URL('./Dockerfile', import.meta.url), 'utf8')
+  assert.match(dockerfile, /CMD\s+\["nginx",\s*"-g",\s*"daemon off;"\]/)
+})
+
 test('runtime config template has defaults matching the browser config contract', () => {
   const template = readFileSync(new URL('./runtime-config.template.js', import.meta.url), 'utf8')
   const values = {

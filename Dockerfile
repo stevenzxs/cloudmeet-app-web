@@ -19,5 +19,6 @@ COPY runtime-config.template.js /usr/local/share/cloudmeet/runtime-config.templa
 COPY docker-entrypoint.sh /usr/local/bin/cloudmeet-entrypoint.sh
 RUN chmod +x /usr/local/bin/cloudmeet-entrypoint.sh
 ENTRYPOINT ["/usr/local/bin/cloudmeet-entrypoint.sh"]
+CMD ["nginx", "-g", "daemon off;"]
 
 EXPOSE 80
