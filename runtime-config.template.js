@@ -1,0 +1,1 @@
+window.__APP_CONFIG__={"jitsiServer":"${VITE_JITSI_SERVER}","apiBaseUrl":"${VITE_API_BASE_URL}","apiPrefix":"${VITE_API_PREFIX}","prejoinEnabled":${VITE_PREJOIN_ENABLED},"desktopProtocol":"${VITE_DESKTOP_PROTOCOL}"};

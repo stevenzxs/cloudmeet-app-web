@@ -19,6 +19,29 @@ test('runtime config generator emits browser-safe config with defaults', async (
   })
 })
 
+test('runtime config entrypoint uses envsubst and does not require Node at runtime', () => {
+  const entrypoint = readFileSync(new URL('./docker-entrypoint.sh', import.meta.url), 'utf8')
+  const dockerfile = readFileSync(new URL('./Dockerfile', import.meta.url), 'utf8')
+  assert.match(entrypoint, /envsubst/)
+  assert.doesNotMatch(entrypoint, /\bnode\b/)
+  assert.match(dockerfile, /gettext-envsubst/)
+  assert.doesNotMatch(dockerfile, /COPY scripts\/runtime-config\.mjs \/usr\/local\/bin\/runtime-config\.mjs/)
+})
+
+test('runtime config template has defaults matching the browser config contract', () => {
+  const template = readFileSync(new URL('./runtime-config.template.js', import.meta.url), 'utf8')
+  const values = {
+    VITE_JITSI_SERVER: 'same-origin', VITE_API_BASE_URL: '', VITE_API_PREFIX: '/mapi',
+    VITE_PREJOIN_ENABLED: 'false', VITE_DESKTOP_PROTOCOL: 'cloudmeet',
+  }
+  const script = template.replace(/\$\{(VITE_[A-Z_]+)\}/g, (_, key) => values[key])
+  const context = { window: {} }
+  vm.runInNewContext(script, context)
+  assert.deepEqual(JSON.parse(JSON.stringify(context.window.__APP_CONFIG__)), {
+    jitsiServer: 'same-origin', apiBaseUrl: '', apiPrefix: '/mapi', prejoinEnabled: false, desktopProtocol: 'cloudmeet',
+  })
+})
+
 test('built HTML references the stable runtime config before the application entrypoint', () => {
   const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8')
   const runtimeConfigPosition = html.indexOf('/cm/runtime-config.js')

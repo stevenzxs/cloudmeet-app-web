@@ -12,9 +12,10 @@ RUN npm run build
 
 FROM nginx:1.30.6-alpine@sha256:583b7f2fce1cdb8da5ad5c39ebd3c33b98b87d493190e548bdee1fa8c619c311
 
+RUN apk add --no-cache gettext-envsubst
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist/ /usr/share/nginx/html/cm/
-COPY scripts/runtime-config.mjs /usr/local/bin/runtime-config.mjs
+COPY runtime-config.template.js /usr/local/share/cloudmeet/runtime-config.template.js
 COPY docker-entrypoint.sh /usr/local/bin/cloudmeet-entrypoint.sh
 RUN chmod +x /usr/local/bin/cloudmeet-entrypoint.sh
 ENTRYPOINT ["/usr/local/bin/cloudmeet-entrypoint.sh"]
