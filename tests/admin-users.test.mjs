@@ -19,7 +19,8 @@ test('admin API uses the exact server routes and query contract', () => {
 test('admin route refreshes identity and redirects non-admin profiles', () => {
   const router = source('../src/router/index.ts')
   const guards = source('../src/router/guards.ts')
-  assert.match(router, /path:\s*['"]\/admin\/users['"]|\/admin\/users/)
+  assert.match(router, /path:\s*['"]\/admin['"]/)
+  assert.match(router, /name:\s*['"]admin-users['"]/)
   assert.match(router, /requiresAdmin/)
   assert.match(guards, /requiresAdmin/)
   assert.match(guards, /refreshCurrentUser/)
