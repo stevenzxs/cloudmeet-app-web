@@ -9,6 +9,7 @@
 @source './layouts/AdminLayout.vue';
 @source './views/admin/DashboardView.vue';
 @source './views/admin/AdminOpsView.vue';
+@source './views/admin/AdminSettingsView.vue';
 
 @layer base {
   a:focus-visible {

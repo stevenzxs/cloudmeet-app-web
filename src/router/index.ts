@@ -44,6 +44,12 @@ const router = createRouter({
           component: () => import('../views/admin/AdminOpsView.vue'),
           meta: { requiresAdmin: true },
         },
+        {
+          path: 'settings',
+          name: 'admin-settings',
+          component: () => import('../views/admin/AdminSettingsView.vue'),
+          meta: { requiresAdmin: true },
+        },
       ],
     },
     {
