@@ -25,8 +25,13 @@ const router = createRouter({
       component: () => import('../layouts/AdminLayout.vue'),
       meta: { requiresAdmin: true },
       children: [
-        // Task 9 落地 dashboard 后改为 admin-dashboard；当前先落到已存在的用户管理页
-        { path: '', redirect: { name: 'admin-users' } },
+        { path: '', redirect: { name: 'admin-dashboard' } },
+        {
+          path: 'dashboard',
+          name: 'admin-dashboard',
+          component: () => import('../views/admin/DashboardView.vue'),
+          meta: { requiresAdmin: true },
+        },
         {
           path: 'users',
           name: 'admin-users',
