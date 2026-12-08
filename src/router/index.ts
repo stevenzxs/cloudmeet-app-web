@@ -21,10 +21,19 @@ const router = createRouter({
       component: () => import('../views/PendingApprovalView.vue'),
     },
     {
-      path: '/admin/users',
-      name: 'admin-users',
-      component: () => import('../views/AdminUsersView.vue'),
+      path: '/admin',
+      component: () => import('../layouts/AdminLayout.vue'),
       meta: { requiresAdmin: true },
+      children: [
+        // Task 9 落地 dashboard 后改为 admin-dashboard；当前先落到已存在的用户管理页
+        { path: '', redirect: { name: 'admin-users' } },
+        {
+          path: 'users',
+          name: 'admin-users',
+          component: () => import('../views/AdminUsersView.vue'),
+          meta: { requiresAdmin: true },
+        },
+      ],
     },
     {
       path: '/',

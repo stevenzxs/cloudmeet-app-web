@@ -6,6 +6,7 @@
 
 @source './views/LoginView.vue';
 @source './views/AdminUsersView.vue';
+@source './layouts/AdminLayout.vue';
 
 @layer base {
   a:focus-visible {
