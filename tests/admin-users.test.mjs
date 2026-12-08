@@ -4,6 +4,11 @@ import test from 'node:test'
 
 const source = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
 
+test('status filter select never uses an empty-string option value (reka-ui rejects it)', () => {
+  const view = source('../src/views/AdminUsersView.vue')
+  assert.doesNotMatch(view, /\{\s*label:\s*['"]全部状态['"]\s*,\s*value:\s*['"]{2}\s*\}/)
+})
+
 test('admin API uses the exact server routes and query contract', () => {
   const api = source('../src/api/adminUsersApi.ts')
   for (const route of ['/admin/users', '/approve', '/reject', '/disable', '/enable']) {
@@ -19,7 +24,8 @@ test('admin API uses the exact server routes and query contract', () => {
 test('admin route refreshes identity and redirects non-admin profiles', () => {
   const router = source('../src/router/index.ts')
   const guards = source('../src/router/guards.ts')
-  assert.match(router, /path:\s*['"]\/admin\/users['"]|\/admin\/users/)
+  assert.match(router, /path:\s*['"]\/admin['"]/)
+  assert.match(router, /name:\s*['"]admin-users['"]/)
   assert.match(router, /requiresAdmin/)
   assert.match(guards, /requiresAdmin/)
   assert.match(guards, /refreshCurrentUser/)

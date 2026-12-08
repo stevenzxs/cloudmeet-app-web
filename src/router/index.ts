@@ -21,10 +21,36 @@ const router = createRouter({
       component: () => import('../views/PendingApprovalView.vue'),
     },
     {
-      path: '/admin/users',
-      name: 'admin-users',
-      component: () => import('../views/AdminUsersView.vue'),
+      path: '/admin',
+      component: () => import('../layouts/AdminLayout.vue'),
       meta: { requiresAdmin: true },
+      children: [
+        { path: '', redirect: { name: 'admin-dashboard' } },
+        {
+          path: 'dashboard',
+          name: 'admin-dashboard',
+          component: () => import('../views/admin/DashboardView.vue'),
+          meta: { requiresAdmin: true },
+        },
+        {
+          path: 'users',
+          name: 'admin-users',
+          component: () => import('../views/AdminUsersView.vue'),
+          meta: { requiresAdmin: true },
+        },
+        {
+          path: 'ops',
+          name: 'admin-ops',
+          component: () => import('../views/admin/AdminOpsView.vue'),
+          meta: { requiresAdmin: true },
+        },
+        {
+          path: 'settings',
+          name: 'admin-settings',
+          component: () => import('../views/admin/AdminSettingsView.vue'),
+          meta: { requiresAdmin: true },
+        },
+      ],
     },
     {
       path: '/',
