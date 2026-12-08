@@ -20,7 +20,7 @@ const error = ref('')
 const success = ref('')
 const temporaryPassword = ref('')
 const createdAccount = ref('')
-const confirmTarget = ref<{ user: AdminUser; action: 'approve' | 'reject' | 'disable' | 'enable' } | null>(null)
+const confirmTarget = ref<{ user: AdminUser; action: 'approve' | 'reject' | 'disable' | 'enable' | 'delete' } | null>(null)
 const passwordTarget = ref<AdminUser | null>(null)
 const newPassword = ref('')
 const passwordBusy = ref(false)
@@ -129,7 +129,7 @@ async function createUser(): Promise<void> {
   }
 }
 
-async function runAction(user: AdminUser, action: 'approve' | 'reject' | 'disable' | 'enable'): Promise<void> {
+async function runAction(user: AdminUser, action: 'approve' | 'reject' | 'disable' | 'enable' | 'delete'): Promise<void> {
   confirmTarget.value = { user, action }
 }
 
@@ -138,11 +138,12 @@ async function confirmAction(): Promise<void> {
   confirmTarget.value = null
   if (!target) return
   const { user, action } = target
-  const labels = { approve: '批准', reject: '拒绝', disable: '禁用', enable: '启用' }
+  const labels = { approve: '批准', reject: '拒绝', disable: '禁用', enable: '启用', delete: '删除' }
   error.value = ''
   success.value = ''
   try {
-    await adminUsersApi[`${action}User`](user.id)
+    if (action === 'delete') await adminUsersApi.deleteUser(user.id)
+    else await adminUsersApi[`${action}User`](user.id)
     success.value = `账号 ${user.account} 已${labels[action]}`
     if (users.value.length === 1 && page.value > 0) page.value -= 1
     await loadUsers()
@@ -196,17 +197,8 @@ onMounted(async () => {
 </script>
 
 <template>
-  <main class="nuxt-ui-page admin-shell min-h-screen px-4 py-8 sm:px-7 lg:px-10">
+  <main class="nuxt-ui-page">
     <div class="mx-auto max-w-7xl">
-    <header class="page-header mb-8 flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
-      <div>
-        <p class="eyebrow mb-2">CLOUDMEET <span class="opacity-50">/</span> ADMINISTRATION</p>
-        <h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">用户管理</h1>
-        <p class="intro mt-2">审核注册申请，管理会议平台账号。</p>
-      </div>
-      <UButton as="RouterLink" to="/" color="neutral" variant="outline" icon="i-lucide-arrow-left">返回会议首页</UButton>
-    </header>
-
     <section class="panel create-panel mb-5 rounded-2xl border p-5 shadow-sm sm:p-7" aria-labelledby="create-title">
       <div class="section-heading mb-5 flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
         <div><p class="eyebrow mb-1">NEW ACCOUNT</p><h2 id="create-title" class="text-xl font-semibold">创建已批准账号</h2></div>
@@ -219,7 +211,7 @@ onMounted(async () => {
         <UButton class="self-end" type="submit" icon="i-lucide-user-round-plus" :loading="saving" :disabled="saving">{{ saving ? '正在创建…' : '创建账号' }}</UButton>
       </form>
       <div v-if="temporaryPassword" class="password-modal" role="alertdialog" aria-modal="true" aria-labelledby="temp-password-title">
-        <UAlert color="success" variant="subtle" icon="i-lucide-key-round" title="临时密码已生成" :description="`${createdAccount} 的密码仅显示这一次，请安全保存。关闭后无法再次查看。`" />
+        <UAlert color="success" variant="subtle" icon="i-lucide-key-round" title="临时密码已生成" :description="`${createdAccount} 的 8 位初始密码仅显示这一次，请立即复制并安全保存。关闭后无法再次查看。`" />
         <code>{{ temporaryPassword }}</code>
         <UButton class="justify-self-end" @click="clearTemporaryPassword">已安全保存，关闭</UButton>
       </div>
@@ -260,6 +252,7 @@ onMounted(async () => {
                 <UButton v-if="user.status === 'DISABLED'" color="success" variant="ghost" icon="i-lucide-rotate-ccw" title="重新启用" aria-label="重新启用" @click="runAction(user, 'enable')" />
                 <UButton color="neutral" variant="ghost" icon="i-lucide-key-round" title="重置密码" aria-label="重置密码" @click="resetPassword(user)" />
                 <UButton color="neutral" variant="ghost" icon="i-lucide-pencil" title="修改密码" aria-label="修改密码" @click="passwordTarget = user; newPassword = ''" />
+                <UButton color="error" variant="ghost" icon="i-lucide-trash-2" title="删除" aria-label="删除" @click="runAction(user, 'delete')" />
               </td>
             </tr>
           </tbody>
@@ -270,7 +263,7 @@ onMounted(async () => {
         <div class="flex gap-2"><UButton type="button" color="neutral" variant="outline" icon="i-lucide-chevron-left" :disabled="!hasPrevious || loading" @click="changePage(page - 1)">上一页</UButton><UButton type="button" color="neutral" variant="outline" trailing-icon="i-lucide-chevron-right" :disabled="!hasNext || loading" @click="changePage(page + 1)">下一页</UButton></div>
       </footer>
     </section>
-    <ConfirmDialog :open="!!confirmTarget" title="确认账号操作" :message="confirmTarget ? `确定${({ approve: '批准', reject: '拒绝', disable: '禁用', enable: '启用' })[confirmTarget.action]}账号“${confirmTarget.user.account}”吗？` : ''" @confirm="confirmAction" @cancel="confirmTarget = null" />
+    <ConfirmDialog :open="!!confirmTarget" :title="confirmTarget?.action === 'delete' ? '确认删除账号' : '确认账号操作'" :message="confirmTarget ? (confirmTarget.action === 'delete' ? `确定删除账号“${confirmTarget.user.account}”吗？删除后不可恢复，该账号的会话将立即失效。` : `确定${({ approve: '批准', reject: '拒绝', disable: '禁用', enable: '启用', delete: '删除' })[confirmTarget.action]}账号“${confirmTarget.user.account}”吗？`) : ''" @confirm="confirmAction" @cancel="confirmTarget = null" />
     <div v-if="passwordTarget" class="password-modal" role="dialog" aria-modal="true" aria-labelledby="set-password-title">
       <h3 id="set-password-title">修改 {{ passwordTarget.account }} 的密码</h3>
       <label>新密码<input v-model="newPassword" type="password" autocomplete="new-password" minlength="8" maxlength="72" aria-describedby="password-rule"></label>

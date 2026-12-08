@@ -1,4 +1,4 @@
-import { get, post } from './request'
+import { del, get, post } from './request'
 import type { AccountRole, AccountStatus } from './authApi'
 
 export interface AdminUser {
@@ -59,5 +59,8 @@ export const adminUsersApi = {
   },
   async setPassword(id: string, password: string): Promise<void> {
     await post<void, { password: string }>(`/admin/users/${encodeURIComponent(id)}/password`, { password }, { headers: { repeatSubmit: false } })
+  },
+  async deleteUser(id: string): Promise<void> {
+    await del<void>(`/admin/users/${encodeURIComponent(id)}`, { headers: { repeatSubmit: false } })
   },
 }
