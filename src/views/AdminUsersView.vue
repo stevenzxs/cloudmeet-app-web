@@ -11,7 +11,7 @@ const pageSize = 20
 const users = ref<AdminUser[]>([])
 const total = ref(0)
 const page = ref(0)
-const statusFilter = ref<AccountStatus | ''>('')
+const statusFilter = ref<AccountStatus | 'ALL'>('ALL')
 const searchInput = ref('')
 const appliedSearch = ref('')
 const loading = ref(false)
@@ -26,7 +26,7 @@ const newPassword = ref('')
 const passwordBusy = ref(false)
 const createForm = ref({ account: '', englishName: '', chineseName: '' })
 const statusOptions = [
-  { label: '全部状态', value: '' },
+  { label: '全部状态', value: 'ALL' },
   { label: '待审批', value: 'PENDING' },
   { label: '已批准', value: 'APPROVED' },
   { label: '已拒绝', value: 'REJECTED' },
@@ -66,7 +66,7 @@ async function loadUsers(): Promise<void> {
   success.value = ''
   try {
     const result: AdminUserPage = await adminUsersApi.listUsers({
-      status: statusFilter.value,
+      status: statusFilter.value === 'ALL' ? '' : statusFilter.value,
       q: appliedSearch.value,
       page: page.value,
       size: pageSize,
