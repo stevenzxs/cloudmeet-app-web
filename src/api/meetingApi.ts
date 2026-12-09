@@ -194,6 +194,51 @@ export async function reportParticipantJoined(roomName: string, participantId: s
   )
 }
 
+export interface MeetingTranscriptSegment {
+  timestamp: string
+  text: string
+  speakerId: string | null
+}
+
+export interface MeetingMinutesState {
+  content: string
+  version: number
+  status: 'IDLE' | 'PAUSED' | 'RUNNING' | 'FAILED' | 'FINALIZING' | 'INCOMPLETE'
+  updatedAt: string | null
+  lastErrorCode: string | null
+  disclosedAt: string | null
+}
+
+export async function fetchMeetingMinutes(roomName: string, hostKey: string): Promise<MeetingMinutesState> {
+  return get<MeetingMinutesState>(`/open/desktop/meetings/${roomName}/minutes`, undefined,
+    { headers: { 'X-Host-Key': hostKey } })
+}
+
+export async function setMeetingSummaryEnabled(
+  roomName: string,
+  hostKey: string,
+  enabled: boolean,
+): Promise<MeetingMinutesState> {
+  return post<MeetingMinutesState>(`/open/desktop/meetings/${roomName}/minutes/summary`, { enabled },
+    { headers: { 'X-Host-Key': hostKey, repeatSubmit: false } })
+}
+
+export async function recordMeetingDisclosure(roomName: string, hostKey: string): Promise<void> {
+  await post<void>(`/open/desktop/meetings/${roomName}/minutes/disclosure`, undefined,
+    { headers: { 'X-Host-Key': hostKey, repeatSubmit: false } })
+}
+
+/** Read a bounded page of meeting transcript text using the existing host credential. */
+export async function fetchMeetingTranscripts(
+  roomName: string,
+  hostKey: string,
+  after?: string,
+  limit = 200,
+): Promise<MeetingTranscriptSegment[]> {
+  return get<MeetingTranscriptSegment[]>(`/open/desktop/meetings/${roomName}/transcripts`,
+    { ...(after ? { after } : {}), limit }, { headers: { 'X-Host-Key': hostKey } })
+}
+
 /** 取消预定须携带本地管理凭据；服务端成功后才移除缓存，失败向页面反馈。 */
 export async function cancelScheduledMeeting(roomName: string, _creatorId?: string, hostKey?: string): Promise<void> {
   const key = hostKey || getMeetingCredentials(roomName)?.hostKey

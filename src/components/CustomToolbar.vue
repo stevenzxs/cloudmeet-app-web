@@ -20,6 +20,8 @@ const props = defineProps<{
   tilePollingVisible?: boolean
   tilePollingAvailable?: boolean
   tilePollingEnabled?: boolean
+  /** 主持人云纪要入口；父组件传入的值必须来自当前 Jitsi moderator 状态。 */
+  minutesVisible?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -29,6 +31,7 @@ const emit = defineEmits<{
   'banner-settings': []
   'recording-toggle': []
   'tile-polling-toggle': []
+  'minutes-panel-toggle': []
   'moderator-change': [moderator: boolean]
 }>()
 
@@ -596,7 +599,7 @@ function toggleMobileMore(): void {
   notifyShellFullscreenToggleAvailability()
 }
 
-function openMobileMeetingAction(action: 'share' | 'participants' | 'chat' | 'invite' | 'banner' | 'recording' | 'polling'): void {
+function openMobileMeetingAction(action: 'share' | 'participants' | 'chat' | 'invite' | 'banner' | 'recording' | 'polling' | 'minutes'): void {
   closeMobileMore()
   if (action === 'share') toggleScreenShare()
   else if (action === 'participants') toggleParticipants()
@@ -604,7 +607,8 @@ function openMobileMeetingAction(action: 'share' | 'participants' | 'chat' | 'in
   else if (action === 'invite') handleInvite()
   else if (action === 'banner') handleBannerSettings()
   else if (action === 'recording') handleRecordingToggle()
-  else handleTilePollingToggle()
+  else if (action === 'polling') handleTilePollingToggle()
+  else emit('minutes-panel-toggle')
 }
 
 function closeMobileMore(): void {
@@ -781,6 +785,7 @@ onBeforeUnmount(() => {
             <button v-if="moderator" class="mobile-more-action" type="button" @click="openMobileMeetingAction('banner')">{{ bannerVisible ? '编辑电子屏' : '设置电子屏' }}</button>
             <button v-if="recordingAvailable" class="mobile-more-action" type="button" :disabled="recordingBusy" @click="openMobileMeetingAction('recording')">{{ recording ? '结束录制' : '录屏' }}</button>
             <button v-if="tilePollingVisible" class="mobile-more-action" type="button" :disabled="!tilePollingAvailable" @click="openMobileMeetingAction('polling')">{{ tilePollingEnabled ? '关闭轮询' : '轮询' }}</button>
+            <button v-if="minutesVisible" class="mobile-more-action" type="button" @click="openMobileMeetingAction('minutes')">云纪要</button>
             <div v-if="devices.audioInput?.length || devices.audioOutput?.length || devices.videoInput?.length" class="mobile-more-device-list">
               <div v-if="devices.audioInput?.length" class="mobile-more-sheet__section-title">麦克风</div>
               <button v-for="device in devices.audioInput ?? []" :key="'mobile-mic-' + device.deviceId" class="mobile-more-action" type="button" @click="selectDevice('audioInput', device.deviceId || '')">{{ device.label || '麦克风' }}<span v-if="selectedAudioInput === device.deviceId">✓</span></button>
@@ -1223,6 +1228,18 @@ onBeforeUnmount(() => {
         <polyline points="21 19 18.3 18.4 17.7 21" />
       </svg>
       <span class="toolbar-btn__label">{{ tilePollingEnabled ? '关闭轮询' : '轮询' }}</span>
+    </button>
+
+    <button
+      v-if="!androidEmbed && minutesVisible"
+      class="toolbar-btn"
+      type="button"
+      title="云纪要"
+      aria-label="打开云纪要"
+      @click="emit('minutes-panel-toggle')"
+    >
+      <svg class="toolbar-btn__icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h8l4 4v14H7z"/><path d="M15 3v5h5M10 12h6M10 16h6"/></svg>
+      <span class="toolbar-btn__label">云纪要</span>
     </button>
 
     <!-- 结束会议：Android 端使用底部抽屉，桌面端保留按钮上方小菜单。 -->

@@ -24,7 +24,11 @@ import {
   deleteBannerLogo,
   endMeeting,
   fetchMeetingBanner,
+  fetchMeetingMinutes,
+  recordMeetingDisclosure,
+  fetchMeetingTranscripts,
   saveMeetingBanner,
+  setMeetingSummaryEnabled,
   listBannerLogos,
   reportParticipantJoined,
   uploadBannerLogo,
@@ -413,6 +417,18 @@ const canShowHostReclaim = computed(() => status.value === 'joined' && Boolean(j
     localModerator.value && Boolean(hostKey.value) && Boolean(hostToken.value)))
 const participantMeetingBanners = ref<Record<string, MeetingBannerState>>({})
 const bannerPanelOpen = ref(false)
+const minutesPanelOpen = ref(false)
+const minutesSegments = ref<{ timestamp: string; text: string; speakerId: string | null }[]>([])
+const minutesSummaryText = ref('')
+const minutesLoading = ref(false)
+const minutesError = ref('')
+const minutesFontSize = ref(15)
+const minutesStatus = ref('纪要服务尚未启用')
+const minutesSummaryEnabled = ref(false)
+const minutesSummaryBusy = ref(false)
+const minutesDisclosureRecorded = ref(false)
+const minutesDisclosureBusy = ref(false)
+let minutesRequestGeneration = 0
 const bannerDraftVisible = ref(true)
 const bannerDraftText = ref('')
 const bannerDraftFontSize = ref(BANNER_FONT_SIZE_DEFAULT)
@@ -523,6 +539,74 @@ const tilePollingControlAvailable = computed(
 const hostMediaControlsVisible = computed(
   () => props.mode === 'desktop' && status.value === 'joined' && localModerator.value && Boolean(jitsiApi.value),
 )
+
+watch(hostMediaControlsVisible, (visible) => {
+  if (!visible) minutesPanelOpen.value = false
+})
+
+async function refreshMinutes(): Promise<void> {
+  if (!hostMediaControlsVisible.value || !hostKey.value) return
+  const generation = ++minutesRequestGeneration
+  minutesLoading.value = true
+  minutesError.value = ''
+  try {
+    const [page, minutes] = await Promise.all([
+      fetchMeetingTranscripts(props.roomName, hostKey.value, undefined, 500),
+      fetchMeetingMinutes(props.roomName, hostKey.value),
+    ])
+    if (generation !== minutesRequestGeneration || !hostMediaControlsVisible.value) return
+    minutesSegments.value = page
+    minutesSummaryText.value = minutes.content
+    minutesDisclosureRecorded.value = minutes.disclosedAt != null
+    minutesSummaryEnabled.value = minutes.status !== 'PAUSED'
+    minutesStatus.value = minutes.status === 'PAUSED' ? '总结已暂停'
+      : minutes.status === 'RUNNING' ? '正在生成纪要'
+        : minutes.status === 'FAILED' ? '纪要生成失败，保留上次结果'
+          : minutes.status === 'IDLE' ? '总结已开启，等待调度' : minutes.content ? '滚动纪要' : page.length ? '等待纪要生成' : '等待转写内容'
+    if (minutes.lastErrorCode) minutesError.value = `纪要服务暂不可用（${minutes.lastErrorCode}）`
+  } catch {
+    if (generation !== minutesRequestGeneration) return
+    minutesError.value = '读取转写失败，请重试'
+  } finally {
+    if (generation === minutesRequestGeneration) minutesLoading.value = false
+  }
+}
+
+async function confirmMeetingDisclosure(): Promise<void> {
+  if (!hostMediaControlsVisible.value || !hostKey.value || minutesDisclosureBusy.value) return
+  minutesDisclosureBusy.value = true
+  minutesError.value = ''
+  try {
+    await recordMeetingDisclosure(props.roomName, hostKey.value)
+    minutesDisclosureRecorded.value = true
+  } catch {
+    minutesError.value = '记录告知状态失败，请重试'
+  } finally {
+    minutesDisclosureBusy.value = false
+  }
+}
+
+async function toggleMinutesSummary(): Promise<void> {
+  if (!hostMediaControlsVisible.value || !hostKey.value || minutesSummaryBusy.value) return
+  minutesSummaryBusy.value = true
+  minutesError.value = ''
+  try {
+    await setMeetingSummaryEnabled(props.roomName, hostKey.value, !minutesSummaryEnabled.value)
+    minutesSummaryEnabled.value = !minutesSummaryEnabled.value
+    await refreshMinutes()
+  } catch {
+    minutesError.value = '更新总结状态失败，请重试'
+  } finally {
+    minutesSummaryBusy.value = false
+  }
+}
+
+function toggleMinutesPanel(): void {
+  if (!hostMediaControlsVisible.value) return
+  minutesPanelOpen.value = !minutesPanelOpen.value
+  if (minutesPanelOpen.value) void refreshMinutes()
+  else minutesRequestGeneration++
+}
 let recordingPermissionGeneration = 0
 
 function canUseHostMediaControls(): boolean {
@@ -4201,14 +4285,63 @@ onBeforeUnmount(() => {
         :tile-polling-visible="hostMediaControlsVisible"
         :tile-polling-available="tilePollingControlAvailable"
         :tile-polling-enabled="tilePollingEnabled"
+        :minutes-visible="hostMediaControlsVisible"
         @invite="inviteFromToolbar"
         @hangup="onHangupFromToolbar"
         @end-for-all="onEndForAll"
         @banner-settings="openBannerPanel"
         @recording-toggle="toggleLocalRecording"
         @tile-polling-toggle="toggleTilePolling"
+        @minutes-panel-toggle="toggleMinutesPanel"
       />
     </div>
+    <aside
+      v-if="minutesPanelOpen && hostMediaControlsVisible"
+      class="meeting-minutes-panel"
+      role="region"
+      aria-label="云纪要与转写"
+    >
+      <header class="meeting-minutes-panel__header">
+        <div><h2>云纪要</h2><span class="meeting-minutes-panel__status">{{ minutesStatus }}</span></div>
+        <div class="meeting-minutes-panel__tools">
+          <button type="button" title="刷新纪要" aria-label="刷新纪要" :disabled="minutesLoading" @click="refreshMinutes">↻</button>
+          <label title="纪要字号">字号
+            <select v-model.number="minutesFontSize" aria-label="纪要字号">
+              <option :value="13">小</option><option :value="15">中</option><option :value="18">大</option><option :value="22">特大</option>
+            </select>
+          </label>
+          <button type="button" title="关闭云纪要" aria-label="关闭云纪要" @click="minutesPanelOpen = false">×</button>
+        </div>
+      </header>
+      <p class="meeting-minutes-panel__disclosure">会议期间仅向当前主持人展示；转写内容仅供本场主持人查看。</p>
+      <p v-if="minutesError" class="meeting-minutes-panel__message" role="alert">{{ minutesError }}</p>
+      <div v-else-if="minutesLoading && !minutesSegments.length" class="meeting-minutes-panel__message" role="status">正在读取…</div>
+      <div v-else-if="!minutesSegments.length" class="meeting-minutes-panel__message">{{ minutesStatus }}</div>
+      <section v-if="minutesSummaryText || minutesStatus === '总结已暂停' || minutesStatus === '正在生成纪要' || minutesStatus === '纪要生成失败，保留上次结果'" class="meeting-minutes-panel__summary" :style="{ '--minutes-font-size': `${minutesFontSize}px` }" aria-label="会议纪要">
+        <h3>会议纪要</h3>
+        <p v-if="!minutesSummaryText">尚无已生成的纪要</p>
+        <p v-else>{{ minutesSummaryText }}</p>
+      </section>
+      <ol v-else class="meeting-minutes-panel__transcript" :style="{ '--minutes-font-size': `${minutesFontSize}px` }" aria-label="转写内容">
+        <li v-for="(segment, index) in minutesSegments" :key="`${segment.timestamp}-${index}`">
+          <time>{{ new Date(segment.timestamp).toLocaleTimeString() }}</time>
+          <span v-if="segment.speakerId" class="meeting-minutes-panel__speaker">{{ segment.speakerId }}</span>
+          <span>{{ segment.text }}</span>
+        </li>
+      </ol>
+      <div v-if="!minutesDisclosureRecorded" class="meeting-minutes-panel__notice" role="group" aria-label="参会者告知">
+        <p>启用云转写与 AI 纪要前，请先向全体参会者说明：主持人可见、文本保留 7 天，并由配置的语音识别服务商及 DeepSeek 处理。当前没有自动广播告知。</p>
+        <button type="button" :disabled="minutesDisclosureBusy" @click="confirmMeetingDisclosure">
+          {{ minutesDisclosureBusy ? '记录中…' : '我已向全体参会者说明' }}
+        </button>
+      </div>
+      <footer class="meeting-minutes-panel__footer">
+        <span>{{ minutesSummaryEnabled ? '自动总结已开启' : '自动总结已暂停' }}</span>
+        <button type="button" :disabled="minutesSummaryBusy || (!minutesSummaryEnabled && !minutesDisclosureRecorded)" :title="minutesSummaryEnabled ? '暂停后不再调度新的纪要总结' : '恢复纪要总结调度，不启动语音转写'" @click="toggleMinutesSummary">
+          {{ minutesSummaryBusy ? '更新中…' : minutesSummaryEnabled ? '停止总结' : '继续总结' }}
+        </button>
+      </footer>
+    </aside>
     <div v-if="reclaimDialogOpen" class="transfer-dialog-layer" @click.self="!reclaimBusy && (reclaimDialogOpen = false)">
       <section class="transfer-dialog" role="dialog" aria-modal="true" aria-labelledby="reclaim-dialog-title">
         <h3 id="reclaim-dialog-title">收回主持人</h3>
@@ -4518,6 +4651,45 @@ onBeforeUnmount(() => {
   height: var(--custom-toolbar-height);
   min-height: var(--custom-toolbar-height);
 }
+.meeting-minutes-panel {
+  position: absolute;
+  z-index: 30;
+  top: 16px;
+  right: 16px;
+  bottom: calc(var(--custom-toolbar-height) + 12px);
+  display: flex;
+  flex-direction: column;
+  width: min(390px, calc(100% - 32px));
+  min-height: 180px;
+  overflow: hidden;
+  color: var(--text-primary, #e8edf5);
+  background: var(--surface-1, rgba(18, 25, 36, .97));
+  border: 1px solid var(--border-subtle, rgba(255,255,255,.12));
+  border-radius: 12px;
+  box-shadow: 0 18px 48px rgba(0,0,0,.32);
+}
+.meeting-minutes-panel__header,
+.meeting-minutes-panel__tools,
+.meeting-minutes-panel__footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.meeting-minutes-panel__header { padding: 14px 16px 10px; border-bottom: 1px solid var(--border-subtle, rgba(255,255,255,.1)); }
+.meeting-minutes-panel__header h2 { margin: 0; font-size: 16px; }
+.meeting-minutes-panel__status { display: block; margin-top: 4px; color: var(--text-low, #9aa6b7); font-size: 12px; }
+.meeting-minutes-panel__tools button,
+.meeting-minutes-panel__tools select,
+.meeting-minutes-panel__footer button { color: inherit; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.12); border-radius: 6px; padding: 5px 8px; }
+.meeting-minutes-panel__tools label { display: flex; align-items: center; gap: 5px; color: var(--text-low, #aab4c2); font-size: 12px; }
+.meeting-minutes-panel__disclosure { margin: 0; padding: 8px 16px; color: var(--text-low, #aab4c2); font-size: 12px; line-height: 1.5; }
+.meeting-minutes-panel__message { margin: auto; padding: 24px 16px; color: var(--text-low, #aab4c2); text-align: center; font-size: 13px; }
+.meeting-minutes-panel__transcript { flex: 1; overflow: auto; margin: 0; padding: 8px 16px 16px; list-style: none; }
+.meeting-minutes-panel__transcript li { display: flex; flex-wrap: wrap; gap: 5px 8px; padding: 9px 0; font-size: var(--minutes-font-size, 15px); line-height: 1.55; overflow-wrap: anywhere; border-bottom: 1px solid rgba(255,255,255,.07); }
+.meeting-minutes-panel__summary { flex: 1; overflow: auto; padding: 4px 16px 16px; font-size: var(--minutes-font-size, 15px); line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.meeting-minutes-panel__summary h3 { margin: 8px 0; font-size: 13px; color: var(--text-low, #aab4c2); }
+.meeting-minutes-panel__summary p { margin: 0; }
+.meeting-minutes-panel__transcript time,
+.meeting-minutes-panel__speaker { color: var(--text-low, #9aa6b7); font-size: 11px; }
+.meeting-minutes-panel__footer { min-height: 44px; padding: 8px 14px; color: var(--text-low, #9aa6b7); font-size: 12px; border-top: 1px solid var(--border-subtle, rgba(255,255,255,.1)); }
+.meeting-minutes-panel__footer button:disabled { opacity: .55; cursor: not-allowed; }
+.meeting-stage--mobile-browser .meeting-minutes-panel { top: 12px; right: 10px; bottom: calc(var(--custom-toolbar-height) + 8px); width: min(420px, calc(100% - 20px)); }
 .meeting-stage--mobile-browser .meeting-stage__toolbar-slot {
   position: absolute;
   left: 0;

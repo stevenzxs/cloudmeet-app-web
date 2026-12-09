@@ -1,0 +1,39 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { readFileSync } = require('node:fs')
+const { join } = require('node:path')
+
+const root = join(__dirname, '..')
+const toolbar = readFileSync(join(root, 'src/components/CustomToolbar.vue'), 'utf8')
+const stage = readFileSync(join(root, 'src/components/MeetingStage.vue'), 'utf8')
+
+test('minutes toolbar entry is adjacent to polling and emits a dedicated event', () => {
+  const template = toolbar.slice(toolbar.indexOf('<template>'))
+  const polling = template.indexOf('v-if="!androidEmbed && tilePollingVisible"')
+  const minutes = template.indexOf('v-if="!androidEmbed && minutesVisible"')
+  assert.ok(polling >= 0 && minutes > polling)
+  assert.ok(template.slice(polling, minutes).includes('轮询'))
+  assert.match(toolbar, /'minutes-panel-toggle': \[\]/)
+})
+
+test('minutes panel is gated by current moderator and disappears on demotion', () => {
+  assert.ok(stage.includes(':minutes-visible="hostMediaControlsVisible"'))
+  assert.ok(stage.includes('@minutes-panel-toggle="toggleMinutesPanel"'))
+  assert.ok(stage.includes('v-if="minutesPanelOpen && hostMediaControlsVisible"'))
+})
+
+test('minutes panel exposes refresh, scoped font sizing, transcript status and disclosure', () => {
+  for (const text of ['刷新纪要', '纪要字号', '转写内容仅供本场主持人查看', '会议期间仅向当前主持人展示']) {
+    assert.ok(stage.includes(text), `expected panel text: ${text}`)
+  }
+})
+
+test('minutes panel shows service summary state and pause/resume actions', () => {
+  assert.ok(stage.includes('fetchMeetingMinutes(props.roomName, hostKey.value)'))
+  assert.ok(stage.includes('setMeetingSummaryEnabled(props.roomName, hostKey.value'))
+  assert.ok(stage.includes('自动总结已暂停'))
+  assert.ok(stage.includes('自动总结已开启'))
+  assert.ok(stage.includes('停止总结'))
+  assert.ok(stage.includes('继续总结'))
+  assert.ok(stage.includes('不启动语音转写'))
+})
