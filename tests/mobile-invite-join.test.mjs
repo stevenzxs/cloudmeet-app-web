@@ -43,3 +43,15 @@ test('mobile browser join setting is scoped through MeetingStage to Jitsi config
   assert.match(frame, /disableDeepLinking:\s*true/)
   assert.match(frame, /props\.mobileBrowserJoin[\s\S]{0,120}disableDeepLinking/)
 })
+
+test('mobile browsers on the generic meeting route redirect to the mobile meeting flow', () => {
+  const guards = source('../src/router/guards.ts')
+  const util = source('../src/utils/mobileBrowser.ts')
+  assert.match(util, /export function isMobileBrowser/)
+  assert.match(util, /Android\|webOS\|iPhone/)
+  assert.match(guards, /import \{ isMobileBrowser \} from '\.\.\/utils\/mobileBrowser'/)
+  assert.match(guards, /to\.name === 'meeting' && isMobileBrowser\(\)/)
+  assert.match(guards, /name: 'mobile-meeting'/)
+  assert.match(guards, /room: String\(to\.params\.roomName/)
+  assert.match(guards, /subject: typeof to\.query\.subject === 'string'/)
+})
