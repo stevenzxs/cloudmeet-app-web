@@ -539,13 +539,16 @@ const tilePollingControlAvailable = computed(
 const hostMediaControlsVisible = computed(
   () => props.mode === 'desktop' && status.value === 'joined' && localModerator.value && Boolean(jitsiApi.value),
 )
+const minutesControlsVisible = computed(
+  () => (props.mode === 'web' || props.mode === 'desktop') && status.value === 'joined' && localModerator.value && Boolean(jitsiApi.value),
+)
 
-watch(hostMediaControlsVisible, (visible) => {
+watch(minutesControlsVisible, (visible) => {
   if (!visible) minutesPanelOpen.value = false
 })
 
 async function refreshMinutes(): Promise<void> {
-  if (!hostMediaControlsVisible.value || !hostKey.value) return
+  if (!minutesControlsVisible.value || !hostKey.value) return
   const generation = ++minutesRequestGeneration
   minutesLoading.value = true
   minutesError.value = ''
@@ -554,7 +557,7 @@ async function refreshMinutes(): Promise<void> {
       fetchMeetingTranscripts(props.roomName, hostKey.value, undefined, 500),
       fetchMeetingMinutes(props.roomName, hostKey.value),
     ])
-    if (generation !== minutesRequestGeneration || !hostMediaControlsVisible.value) return
+    if (generation !== minutesRequestGeneration || !minutesControlsVisible.value) return
     minutesSegments.value = page
     minutesSummaryText.value = minutes.content
     minutesDisclosureRecorded.value = minutes.disclosedAt != null
@@ -573,7 +576,7 @@ async function refreshMinutes(): Promise<void> {
 }
 
 async function confirmMeetingDisclosure(): Promise<void> {
-  if (!hostMediaControlsVisible.value || !hostKey.value || minutesDisclosureBusy.value) return
+  if (!minutesControlsVisible.value || !hostKey.value || minutesDisclosureBusy.value) return
   minutesDisclosureBusy.value = true
   minutesError.value = ''
   try {
@@ -587,7 +590,7 @@ async function confirmMeetingDisclosure(): Promise<void> {
 }
 
 async function toggleMinutesSummary(): Promise<void> {
-  if (!hostMediaControlsVisible.value || !hostKey.value || minutesSummaryBusy.value) return
+  if (!minutesControlsVisible.value || !hostKey.value || minutesSummaryBusy.value) return
   minutesSummaryBusy.value = true
   minutesError.value = ''
   try {
@@ -602,7 +605,7 @@ async function toggleMinutesSummary(): Promise<void> {
 }
 
 function toggleMinutesPanel(): void {
-  if (!hostMediaControlsVisible.value) return
+  if (!minutesControlsVisible.value) return
   minutesPanelOpen.value = !minutesPanelOpen.value
   if (minutesPanelOpen.value) void refreshMinutes()
   else minutesRequestGeneration++
@@ -4285,7 +4288,7 @@ onBeforeUnmount(() => {
         :tile-polling-visible="hostMediaControlsVisible"
         :tile-polling-available="tilePollingControlAvailable"
         :tile-polling-enabled="tilePollingEnabled"
-        :minutes-visible="hostMediaControlsVisible"
+        :minutes-visible="minutesControlsVisible"
         @invite="inviteFromToolbar"
         @hangup="onHangupFromToolbar"
         @end-for-all="onEndForAll"
@@ -4296,7 +4299,7 @@ onBeforeUnmount(() => {
       />
     </div>
     <aside
-      v-if="minutesPanelOpen && hostMediaControlsVisible"
+      v-if="minutesPanelOpen && minutesControlsVisible"
       class="meeting-minutes-panel"
       role="region"
       aria-label="云纪要与转写"

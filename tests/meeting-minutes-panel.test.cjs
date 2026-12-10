@@ -17,9 +17,17 @@ test('minutes toolbar entry is adjacent to polling and emits a dedicated event',
 })
 
 test('minutes panel is gated by current moderator and disappears on demotion', () => {
-  assert.ok(stage.includes(':minutes-visible="hostMediaControlsVisible"'))
+  assert.ok(stage.includes(':minutes-visible="minutesControlsVisible"'))
   assert.ok(stage.includes('@minutes-panel-toggle="toggleMinutesPanel"'))
-  assert.ok(stage.includes('v-if="minutesPanelOpen && hostMediaControlsVisible"'))
+  assert.ok(stage.includes('v-if="minutesPanelOpen && minutesControlsVisible"'))
+  assert.match(stage, /const minutesControlsVisible = computed\([\s\S]*?\(props\.mode === 'web' \|\| props\.mode === 'desktop'\)[\s\S]*?status\.value === 'joined'[\s\S]*?localModerator\.value[\s\S]*?Boolean\(jitsiApi\.value\)/)
+  assert.ok(stage.includes(':recording-available="hostMediaControlsVisible"'))
+  assert.ok(stage.includes(':tile-polling-visible="hostMediaControlsVisible"'))
+  assert.ok(stage.includes('const hostMediaControlsVisible = computed(\n  () => props.mode === \'desktop\''))
+  for (const action of ['refreshMinutes', 'confirmMeetingDisclosure', 'toggleMinutesSummary', 'toggleMinutesPanel']) {
+    const body = stage.slice(stage.indexOf(`function ${action}`), stage.indexOf('\n}', stage.indexOf(`function ${action}`)))
+    assert.ok(body.includes('minutesControlsVisible.value'), `${action} must require minutes visibility`)
+  }
 })
 
 test('minutes panel exposes refresh, scoped font sizing, transcript status and disclosure', () => {
