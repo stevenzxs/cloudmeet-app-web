@@ -23,11 +23,13 @@ test('minutes panel is gated by current moderator and disappears on demotion', (
   assert.match(stage, /const minutesControlsVisible = computed\([\s\S]*?\(props\.mode === 'web' \|\| props\.mode === 'desktop'\)[\s\S]*?status\.value === 'joined'[\s\S]*?localModerator\.value[\s\S]*?Boolean\(jitsiApi\.value\)/)
   assert.ok(stage.includes(':recording-available="hostMediaControlsVisible"'))
   assert.ok(stage.includes(':tile-polling-visible="hostMediaControlsVisible"'))
-  assert.ok(stage.includes('const hostMediaControlsVisible = computed(\n  () => props.mode === \'desktop\''))
-  for (const action of ['refreshMinutes', 'confirmMeetingDisclosure', 'toggleMinutesSummary', 'toggleMinutesPanel']) {
+  assert.match(stage, /const hostMediaControlsVisible = computed\(\s*\(\) => props\.mode === 'desktop'/)
+  for (const action of ['refreshMinutes', 'confirmMeetingDisclosure', 'toggleMinutesSummary']) {
     const body = stage.slice(stage.indexOf(`function ${action}`), stage.indexOf('\n}', stage.indexOf(`function ${action}`)))
     assert.ok(body.includes('minutesControlsVisible.value'), `${action} must require minutes visibility`)
   }
+  assert.match(stage, /function toggleMinutesPanel\(\): void \{\s*if \(minutesPanelOpen\.value\) void closeMinutesPanel\(\)\s*else void openMinutesPanel\(\)/)
+  assert.match(stage, /watch\(minutesControlsVisible, \(visible\) => \{[\s\S]*?if \(!visible\) void closeMinutesPanel\(\)/)
 })
 
 test('minutes panel exposes refresh, scoped font sizing, transcript status and disclosure', () => {
@@ -39,16 +41,17 @@ test('minutes panel exposes refresh, scoped font sizing, transcript status and d
 test('minutes panel shows service summary state and pause/resume actions', () => {
   assert.ok(stage.includes('fetchMeetingMinutes(props.roomName, hostKey.value)'))
   assert.ok(stage.includes('setMeetingSummaryEnabled(props.roomName, hostKey.value'))
-  assert.ok(stage.includes('自动总结已暂停'))
-  assert.ok(stage.includes('自动总结已开启'))
+  assert.ok(stage.includes('纪要总结已暂停'))
+  assert.ok(stage.includes('纪要总结已开启'))
   assert.ok(stage.includes('停止总结'))
   assert.ok(stage.includes('继续总结'))
-  assert.ok(stage.includes('不启动语音转写'))
+  assert.ok(stage.includes('不影响语音转写'))
+  assert.ok(!stage.includes('总结调度'))
 })
 
 test('minutes scheduling toggle does not wait for or start Jitsi transcription', () => {
   const start = stage.indexOf('async function toggleMinutesSummary()')
-  const end = stage.indexOf('\nfunction toggleMinutesPanel()', start)
+  const end = stage.indexOf('\nasync function openMinutesPanel()', start)
   const toggle = stage.slice(start, end)
 
   assert.ok(toggle.includes('await setMeetingSummaryEnabled(props.roomName, hostKey.value, enable)'))

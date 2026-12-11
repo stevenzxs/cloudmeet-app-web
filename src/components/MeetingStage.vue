@@ -429,6 +429,9 @@ const minutesSummaryBusy = ref(false)
 const minutesDisclosureRecorded = ref(false)
 const minutesDisclosureBusy = ref(false)
 let minutesRequestGeneration = 0
+const TRANSCRIPTION_STATUS_TIMEOUT_MS = 15_000
+type TranscriptionStatus = 'ON' | 'OFF'
+let minutesPanelTransitionGeneration = 0
 
 const bannerDraftVisible = ref(true)
 const bannerDraftText = ref('')
@@ -545,8 +548,29 @@ const minutesControlsVisible = computed(
 )
 
 watch(minutesControlsVisible, (visible) => {
-  if (!visible) minutesPanelOpen.value = false
+  if (!visible) void closeMinutesPanel()
 })
+
+function waitForTranscriptionStatus(api: JitsiMeetExternalAPI, expected: TranscriptionStatus): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let settled = false
+    let timer: number | undefined
+    const finish = (error?: Error) => {
+      if (settled) return
+      settled = true
+      if (timer !== undefined) window.clearTimeout(timer)
+      api.removeListener('transcribingStatusChanged', onStatus)
+      if (jitsiApi.value !== api || status.value !== 'joined') reject(new Error('会议连接已变化'))
+      else if (error) reject(error)
+      else resolve()
+    }
+    const onStatus = (payload: unknown) => {
+      if ((payload as { on?: unknown } | null)?.on === (expected === 'ON')) finish()
+    }
+    api.addListener('transcribingStatusChanged', onStatus)
+    timer = window.setTimeout(() => finish(new Error('转写状态确认超时')), TRANSCRIPTION_STATUS_TIMEOUT_MS)
+  })
+}
 
 async function refreshMinutes(): Promise<void> {
   if (!minutesControlsVisible.value || !hostKey.value) return
@@ -563,10 +587,10 @@ async function refreshMinutes(): Promise<void> {
     minutesSummaryText.value = minutes.content
     minutesDisclosureRecorded.value = minutes.disclosedAt != null
     minutesSummaryEnabled.value = minutes.status !== 'PAUSED'
-    minutesStatus.value = minutes.status === 'PAUSED' ? '总结已暂停'
+    minutesStatus.value = minutes.status === 'PAUSED' ? '纪要总结已暂停'
       : minutes.status === 'RUNNING' ? '正在生成纪要'
         : minutes.status === 'FAILED' ? '纪要生成失败，保留上次结果'
-          : minutes.status === 'IDLE' ? '总结已开启，等待调度' : minutes.content ? '滚动纪要' : page.length ? '等待纪要生成' : '等待转写内容'
+          : minutes.status === 'IDLE' ? '纪要总结已开启，等待生成' : minutes.content ? '滚动纪要' : page.length ? '等待纪要生成' : '等待转写内容'
     if (minutes.lastErrorCode) minutesError.value = `纪要服务暂不可用（${minutes.lastErrorCode}）`
   } catch {
     if (generation !== minutesRequestGeneration) return
@@ -608,20 +632,89 @@ async function toggleMinutesSummary(): Promise<void> {
     minutesSummaryEnabled.value = enable
     await refreshMinutes()
   } catch (error) {
-    minutesError.value = error instanceof Error && error.message.includes('超时')
-      ? '转写启动或停止未确认，请稍后重试'
-      : '更新总结状态失败，请重试'
+    minutesError.value = '更新纪要总结状态失败，请重试'
     await refreshMinutes()
   } finally {
     minutesSummaryBusy.value = false
   }
 }
 
+async function openMinutesPanel(): Promise<void> {
+  if (!minutesControlsVisible.value || !hostKey.value || minutesPanelOpen.value || minutesSummaryBusy.value) return
+  if (!minutesDisclosureRecorded.value) {
+    minutesError.value = '请先向全体参会者说明并确认'
+    return
+  }
+  const api = jitsiApi.value
+  if (!api || status.value !== 'joined' || !getJoinedModeratorConference(api)) {
+    minutesError.value = '会议连接或主持人权限已变化，请重试'
+    return
+  }
+  const generation = ++minutesPanelTransitionGeneration
+  minutesSummaryBusy.value = true
+  minutesError.value = ''
+  try {
+    api.executeCommand('startRecording', { transcription: true })
+    await waitForTranscriptionStatus(api, 'ON')
+    if (generation !== minutesPanelTransitionGeneration || !minutesControlsVisible.value) return
+    await setMeetingSummaryEnabled(props.roomName, hostKey.value, true)
+    if (generation !== minutesPanelTransitionGeneration || !minutesControlsVisible.value) {
+      api.executeCommand('stopRecording')
+      return
+    }
+    minutesSummaryEnabled.value = true
+    minutesPanelOpen.value = true
+    void refreshMinutes()
+  } catch (error) {
+    minutesError.value = error instanceof Error && error.message.includes('超时')
+      ? '转写启动未确认，请检查会议转写服务后重试'
+      : '开启云纪要失败，请重试'
+    if (jitsiApi.value === api && status.value === 'joined') {
+      try { api.executeCommand('stopRecording') } catch { /* Meeting may already be closing. */ }
+    }
+    await refreshMinutes()
+  } finally {
+    if (generation === minutesPanelTransitionGeneration) minutesSummaryBusy.value = false
+  }
+}
+
+async function closeMinutesPanel(): Promise<void> {
+  const wasOpen = minutesPanelOpen.value
+  minutesPanelOpen.value = false
+  minutesRequestGeneration++
+  const generation = ++minutesPanelTransitionGeneration
+  const api = jitsiApi.value
+  const meetingJoined = Boolean(api && status.value === 'joined')
+  const canControlMeeting = Boolean(meetingJoined && api && hostKey.value && getJoinedModeratorConference(api))
+  const canPauseMinutes = Boolean(meetingJoined && hostKey.value)
+  if (!wasOpen && !minutesSummaryEnabled.value) return
+  minutesSummaryBusy.value = true
+  minutesError.value = ''
+  if (wasOpen && api && meetingJoined) {
+    try {
+      api.executeCommand('stopRecording')
+      if (canControlMeeting) await waitForTranscriptionStatus(api, 'OFF')
+    } catch {
+      minutesError.value = '转写停止未确认，请稍后检查会议状态'
+    }
+  }
+  try {
+    if (canPauseMinutes && hostKey.value) {
+      await setMeetingSummaryEnabled(props.roomName, hostKey.value, false)
+      if (generation === minutesPanelTransitionGeneration) minutesSummaryEnabled.value = false
+    } else if (!meetingJoined && generation === minutesPanelTransitionGeneration) {
+      minutesSummaryEnabled.value = false
+    }
+  } catch {
+    minutesError.value = '关闭纪要总结失败，请重试'
+  } finally {
+    if (generation === minutesPanelTransitionGeneration) minutesSummaryBusy.value = false
+  }
+}
+
 function toggleMinutesPanel(): void {
-  if (!minutesControlsVisible.value) return
-  minutesPanelOpen.value = !minutesPanelOpen.value
-  if (minutesPanelOpen.value) void refreshMinutes()
-  else minutesRequestGeneration++
+  if (minutesPanelOpen.value) void closeMinutesPanel()
+  else void openMinutesPanel()
 }
 let recordingPermissionGeneration = 0
 
@@ -838,6 +931,7 @@ if (props.mode === 'desktop') {
 }
 
 function setStatus(value: 'connecting' | 'joined' | 'kicked' | 'left'): void {
+  if (value !== 'joined' && minutesPanelOpen.value) void closeMinutesPanel()
   status.value = value
   emit('status-changed', value)
 }
@@ -4326,14 +4420,14 @@ onBeforeUnmount(() => {
               <option :value="13">小</option><option :value="15">中</option><option :value="18">大</option><option :value="22">特大</option>
             </select>
           </label>
-          <button type="button" title="关闭云纪要" aria-label="关闭云纪要" @click="minutesPanelOpen = false">×</button>
+          <button type="button" title="关闭云纪要" aria-label="关闭云纪要" @click="closeMinutesPanel">×</button>
         </div>
       </header>
       <p class="meeting-minutes-panel__disclosure">会议期间仅向当前主持人展示；转写内容仅供本场主持人查看。</p>
       <p v-if="minutesError" class="meeting-minutes-panel__message" role="alert">{{ minutesError }}</p>
       <div v-else-if="minutesLoading && !minutesSegments.length" class="meeting-minutes-panel__message" role="status">正在读取…</div>
       <div v-else-if="!minutesSegments.length" class="meeting-minutes-panel__message">{{ minutesStatus }}</div>
-      <section v-if="minutesSummaryText || minutesStatus === '总结已暂停' || minutesStatus === '正在生成纪要' || minutesStatus === '纪要生成失败，保留上次结果'" class="meeting-minutes-panel__summary" :style="{ '--minutes-font-size': `${minutesFontSize}px` }" aria-label="会议纪要">
+      <section v-if="minutesSummaryText || minutesStatus === '纪要总结已暂停' || minutesStatus === '正在生成纪要' || minutesStatus === '纪要生成失败，保留上次结果'" class="meeting-minutes-panel__summary" :style="{ '--minutes-font-size': `${minutesFontSize}px` }" aria-label="会议纪要">
         <h3>会议纪要</h3>
         <p v-if="!minutesSummaryText">尚无已生成的纪要</p>
         <p v-else>{{ minutesSummaryText }}</p>
@@ -4352,8 +4446,8 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <footer class="meeting-minutes-panel__footer">
-        <span>{{ minutesSummaryEnabled ? '自动总结已开启' : '自动总结已暂停' }}</span>
-        <button type="button" :disabled="minutesSummaryBusy || (!minutesSummaryEnabled && !minutesDisclosureRecorded)" :title="minutesSummaryEnabled ? '暂停后不再调度新的纪要总结' : '恢复纪要总结调度，不启动语音转写'" @click="toggleMinutesSummary">
+        <span>{{ minutesSummaryEnabled ? '纪要总结已开启' : '纪要总结已暂停' }}</span>
+        <button type="button" :disabled="minutesSummaryBusy || (!minutesSummaryEnabled && !minutesDisclosureRecorded)" :title="minutesSummaryEnabled ? '暂停纪要总结；不影响语音转写' : '继续纪要总结；不影响语音转写'" @click="toggleMinutesSummary">
           {{ minutesSummaryBusy ? '更新中…' : minutesSummaryEnabled ? '停止总结' : '继续总结' }}
         </button>
       </footer>
