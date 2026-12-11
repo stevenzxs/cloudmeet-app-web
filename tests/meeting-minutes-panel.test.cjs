@@ -45,3 +45,14 @@ test('minutes panel shows service summary state and pause/resume actions', () =>
   assert.ok(stage.includes('继续总结'))
   assert.ok(stage.includes('不启动语音转写'))
 })
+
+test('minutes scheduling toggle does not wait for or start Jitsi transcription', () => {
+  const start = stage.indexOf('async function toggleMinutesSummary()')
+  const end = stage.indexOf('\nfunction toggleMinutesPanel()', start)
+  const toggle = stage.slice(start, end)
+
+  assert.ok(toggle.includes('await setMeetingSummaryEnabled(props.roomName, hostKey.value, enable)'))
+  assert.ok(!toggle.includes('waitForTranscriptionStatus'))
+  assert.ok(!toggle.includes("executeCommand('startRecording'"))
+  assert.ok(!toggle.includes("executeCommand('stopRecording'"))
+})

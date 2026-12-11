@@ -429,34 +429,6 @@ const minutesSummaryBusy = ref(false)
 const minutesDisclosureRecorded = ref(false)
 const minutesDisclosureBusy = ref(false)
 let minutesRequestGeneration = 0
-const TRANSCRIPTION_STATUS_TIMEOUT_MS = 15_000
-type TranscriptionStatus = 'ON' | 'OFF'
-
-function waitForTranscriptionStatus(api: JitsiMeetExternalAPI, expected: TranscriptionStatus): Promise<void> {
-  return new Promise((resolve, reject) => {
-    let settled = false
-    let timer: number | undefined
-    const finish = (error?: Error) => {
-      if (settled) return
-      settled = true
-      if (timer !== undefined) window.clearTimeout(timer)
-      api.removeListener('transcribingStatusChanged', onStatus)
-      if (jitsiApi.value !== api || status.value !== 'joined') {
-        reject(new Error('会议连接已变化'))
-      } else if (error) {
-        reject(error)
-      } else {
-        resolve()
-      }
-    }
-    const onStatus = (payload: unknown) => {
-      if ((payload as { on?: unknown } | null)?.on === (expected === 'ON')) finish()
-    }
-
-    api.addListener('transcribingStatusChanged', onStatus)
-    timer = window.setTimeout(() => finish(new Error('等待转写状态确认超时')), TRANSCRIPTION_STATUS_TIMEOUT_MS)
-  })
-}
 
 const bannerDraftVisible = ref(true)
 const bannerDraftText = ref('')
@@ -629,15 +601,6 @@ async function toggleMinutesSummary(): Promise<void> {
   minutesError.value = ''
   const enable = !minutesSummaryEnabled.value
   try {
-    if (enable) {
-      const confirmed = waitForTranscriptionStatus(api, 'ON')
-      api.executeCommand('startRecording', { transcription: true })
-      await confirmed
-    } else {
-      const confirmed = waitForTranscriptionStatus(api, 'OFF')
-      api.executeCommand('stopRecording', undefined, true)
-      await confirmed
-    }
     if (jitsiApi.value !== api || status.value !== 'joined' || !getJoinedModeratorConference(api)) {
       throw new Error('会议连接或主持人权限已变化')
     }

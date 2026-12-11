@@ -7,31 +7,19 @@ const toggleStart = stage.indexOf('async function toggleMinutesSummary')
 const toggleEnd = stage.indexOf('function toggleMinutesPanel', toggleStart)
 const toggle = stage.slice(toggleStart, toggleEnd)
 
-test('minutes enable requests transcription and waits for its confirmed state before enabling summary', () => {
-  assert.match(toggle, /waitForTranscriptionStatus\(api, 'ON'/)
-  assert.match(toggle, /executeCommand\('startRecording',\s*\{\s*transcription:\s*true\s*\}\)/)
-  assert.ok(toggle.indexOf('await confirmed') < toggle.indexOf('setMeetingSummaryEnabled(props.roomName, hostKey.value, enable)'))
+test('minutes enable updates summary scheduling without starting transcription', () => {
+  assert.match(toggle, /await setMeetingSummaryEnabled\(props\.roomName, hostKey\.value, enable\)/)
+  assert.doesNotMatch(toggle, /waitForTranscriptionStatus/)
+  assert.doesNotMatch(toggle, /executeCommand\('startRecording'/)
 })
 
-test('minutes pause waits for confirmed transcription stop before pausing summary', () => {
-  assert.match(toggle, /waitForTranscriptionStatus\(api, 'OFF'/)
-  assert.match(toggle, /executeCommand\('stopRecording',\s*undefined,\s*true\)/)
-  assert.ok(toggle.indexOf('await confirmed') < toggle.indexOf('setMeetingSummaryEnabled(props.roomName, hostKey.value, enable)'))
+test('minutes pause updates summary scheduling without stopping transcription', () => {
+  assert.match(toggle, /await setMeetingSummaryEnabled\(props\.roomName, hostKey\.value, enable\)/)
+  assert.doesNotMatch(toggle, /waitForTranscriptionStatus/)
+  assert.doesNotMatch(toggle, /executeCommand\('stopRecording'/)
 })
 
-test('minutes toggle uses the External API transcription commands and status event', () => {
-  assert.match(toggle, /executeCommand\('startRecording',\s*\{\s*transcription:\s*true\s*\}\)/)
-  assert.match(toggle, /executeCommand\('stopRecording',\s*undefined,\s*true\)/)
-  assert.match(stage, /api\.addListener\('transcribingStatusChanged'/)
-  assert.match(stage, /api\.removeListener\('transcribingStatusChanged'/)
-})
-
-test('transcription timeout and stale conference failures do not report an enabled summary', () => {
-  const waiterStart = stage.indexOf('function waitForTranscriptionStatus')
-  const waiterEnd = stage.indexOf('\n}', waiterStart) + 2
-  const waiter = stage.slice(waiterStart, waiterEnd)
-  assert.match(waiter, /TRANSCRIPTION_STATUS_TIMEOUT_MS/)
-  assert.match(waiter, /jitsiApi\.value !== api \|\| status\.value !== 'joined'/)
+test('summary API failures refresh persisted state and release the busy state', () => {
   assert.match(toggle, /catch \(error\) \{[\s\S]*?await refreshMinutes\(\)/)
-  assert.match(stage, /minutesSummaryBusy\.value/)
+  assert.match(toggle, /minutesSummaryBusy\.value = false/)
 })
