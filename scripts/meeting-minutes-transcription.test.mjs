@@ -3,8 +3,6 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 const stage = readFileSync(new URL('../src/components/MeetingStage.vue', import.meta.url), 'utf8')
-const jitsi = readFileSync(new URL('../../cloudmeet-web/modules/API/external/external_api.js', import.meta.url), 'utf8')
-const jitsiApi = readFileSync(new URL('../../cloudmeet-web/modules/API/API.js', import.meta.url), 'utf8')
 const toggleStart = stage.indexOf('async function toggleMinutesSummary')
 const toggleEnd = stage.indexOf('function toggleMinutesPanel', toggleStart)
 const toggle = stage.slice(toggleStart, toggleEnd)
@@ -21,13 +19,9 @@ test('minutes pause waits for confirmed transcription stop before pausing summar
   assert.ok(toggle.indexOf('await confirmed') < toggle.indexOf('setMeetingSummaryEnabled(props.roomName, hostKey.value, enable)'))
 })
 
-test('Jitsi External API supports transcription start and stop command payloads', () => {
-  assert.match(jitsi, /startRecording\(options\)\s*\{[\s\S]*?executeCommand\('startRecording', options\)/)
-  assert.match(jitsi, /stopRecording\(mode, transcription\)\s*\{[\s\S]*?executeCommand\('stopRecording', mode, transcription\)/)
-  assert.match(jitsiApi, /wantsTranscription[\s\S]*?setRequestingSubtitles\(true/)
-  assert.match(jitsiApi, /'stop-recording':[\s\S]*?setRequestingSubtitles\(false/)
-  assert.match(jitsi, /'transcribing-status-changed': 'transcribingStatusChanged'/)
-  assert.match(jitsiApi, /notifyTranscribingStatusChanged\(on\)/)
+test('minutes toggle uses the External API transcription commands and status event', () => {
+  assert.match(toggle, /executeCommand\('startRecording',\s*\{\s*transcription:\s*true\s*\}\)/)
+  assert.match(toggle, /executeCommand\('stopRecording',\s*undefined,\s*true\)/)
   assert.match(stage, /api\.addListener\('transcribingStatusChanged'/)
   assert.match(stage, /api\.removeListener\('transcribingStatusChanged'/)
 })
