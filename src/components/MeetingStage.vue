@@ -427,7 +427,6 @@ const minutesStatus = ref('纪要服务尚未启用')
 const minutesSummaryEnabled = ref(false)
 const minutesSummaryBusy = ref(false)
 const minutesDisclosureRecorded = ref(false)
-const minutesDisclosureBusy = ref(false)
 let minutesRequestGeneration = 0
 const TRANSCRIPTION_STATUS_TIMEOUT_MS = 15_000
 type TranscriptionStatus = 'ON' | 'OFF'
@@ -600,20 +599,6 @@ async function refreshMinutes(): Promise<void> {
   }
 }
 
-async function confirmMeetingDisclosure(): Promise<void> {
-  if (!minutesControlsVisible.value || !hostKey.value || minutesDisclosureBusy.value) return
-  minutesDisclosureBusy.value = true
-  minutesError.value = ''
-  try {
-    await recordMeetingDisclosure(props.roomName, hostKey.value)
-    minutesDisclosureRecorded.value = true
-  } catch {
-    minutesError.value = '记录告知状态失败，请重试'
-  } finally {
-    minutesDisclosureBusy.value = false
-  }
-}
-
 async function toggleMinutesSummary(): Promise<void> {
   if (!minutesControlsVisible.value || !hostKey.value || minutesSummaryBusy.value) return
   const api = jitsiApi.value
@@ -641,10 +626,6 @@ async function toggleMinutesSummary(): Promise<void> {
 
 async function openMinutesPanel(): Promise<void> {
   if (!minutesControlsVisible.value || !hostKey.value || minutesPanelOpen.value || minutesSummaryBusy.value) return
-  if (!minutesDisclosureRecorded.value) {
-    minutesError.value = '请先向全体参会者说明并确认'
-    return
-  }
   const api = jitsiApi.value
   if (!api || status.value !== 'joined' || !getJoinedModeratorConference(api)) {
     minutesError.value = '会议连接或主持人权限已变化，请重试'
@@ -654,6 +635,11 @@ async function openMinutesPanel(): Promise<void> {
   minutesSummaryBusy.value = true
   minutesError.value = ''
   try {
+    if (!minutesDisclosureRecorded.value) {
+      await recordMeetingDisclosure(props.roomName, hostKey.value)
+      minutesDisclosureRecorded.value = true
+      api.executeCommand('sendChatMessage', '会议纪要与转写已启用。转写内容仅供本场主持人查看，文本保留 7 天；语音将由配置的语音识别服务商及 DeepSeek 处理。')
+    }
     api.executeCommand('startRecording', { transcription: true })
     await waitForTranscriptionStatus(api, 'ON')
     if (generation !== minutesPanelTransitionGeneration || !minutesControlsVisible.value) return
@@ -4439,15 +4425,12 @@ onBeforeUnmount(() => {
           <span>{{ segment.text }}</span>
         </li>
       </ol>
-      <div v-if="!minutesDisclosureRecorded" class="meeting-minutes-panel__notice" role="group" aria-label="参会者告知">
-        <p>启用云转写与 AI 纪要前，请先向全体参会者说明：主持人可见、文本保留 7 天，并由配置的语音识别服务商及 DeepSeek 处理。当前没有自动广播告知。</p>
-        <button type="button" :disabled="minutesDisclosureBusy" @click="confirmMeetingDisclosure">
-          {{ minutesDisclosureBusy ? '记录中…' : '我已向全体参会者说明' }}
-        </button>
+      <div class="meeting-minutes-panel__notice" role="status" aria-label="参会者告知">
+        <p>已向全体参会者广播云纪要与转写启用通知；转写内容仅供本场主持人查看并保留 7 天。</p>
       </div>
       <footer class="meeting-minutes-panel__footer">
         <span>{{ minutesSummaryEnabled ? '纪要总结已开启' : '纪要总结已暂停' }}</span>
-        <button type="button" :disabled="minutesSummaryBusy || (!minutesSummaryEnabled && !minutesDisclosureRecorded)" :title="minutesSummaryEnabled ? '暂停纪要总结；不影响语音转写' : '继续纪要总结；不影响语音转写'" @click="toggleMinutesSummary">
+        <button type="button" :disabled="minutesSummaryBusy" :title="minutesSummaryEnabled ? '暂停纪要总结；不影响语音转写' : '继续纪要总结；不影响语音转写'" @click="toggleMinutesSummary">
           {{ minutesSummaryBusy ? '更新中…' : minutesSummaryEnabled ? '停止总结' : '继续总结' }}
         </button>
       </footer>

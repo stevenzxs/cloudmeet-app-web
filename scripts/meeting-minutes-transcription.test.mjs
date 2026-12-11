@@ -27,7 +27,12 @@ test('minutes panel opens transcription before enabling minutes and closes both'
   const closing = stage.slice(close, end)
 
   assert.ok(start >= 0 && close > start, 'panel uses explicit asynchronous open and close handlers')
-  assert.match(opening, /minutesDisclosureRecorded\.value/)
+  assert.match(opening, /sendChatMessage/)
+  assert.match(opening, /会议纪要与转写已启用/)
+  assert.match(opening, /recordMeetingDisclosure\(props\.roomName, hostKey\.value\)/)
+  assert.ok(opening.indexOf('recordMeetingDisclosure(props.roomName, hostKey.value)') < opening.indexOf("executeCommand('startRecording'"), 'record disclosure before starting transcription')
+  assert.ok(opening.indexOf('sendChatMessage') < opening.indexOf("executeCommand('startRecording'"), 'broadcast before starting transcription')
+  assert.doesNotMatch(stage, /我已向全体参会者说明/)
   assert.match(opening, /executeCommand\('startRecording'/)
   assert.match(opening, /waitForTranscriptionStatus\(api, 'ON'\)/)
   assert.match(opening, /setMeetingSummaryEnabled\(props\.roomName, hostKey\.value, true\)/)
@@ -46,4 +51,5 @@ test('transcription status waiter is bounded and verifies the active meeting con
 test('summary API failures refresh persisted state and release the busy state', () => {
   assert.match(toggle, /catch \(error\) \{[\s\S]*?await refreshMinutes\(\)/)
   assert.match(toggle, /minutesSummaryBusy\.value = false/)
+  assert.doesNotMatch(stage, /!minutesSummaryEnabled && !minutesDisclosureRecorded/)
 })

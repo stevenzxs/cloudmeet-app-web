@@ -24,7 +24,7 @@ test('minutes panel is gated by current moderator and disappears on demotion', (
   assert.ok(stage.includes(':recording-available="hostMediaControlsVisible"'))
   assert.ok(stage.includes(':tile-polling-visible="hostMediaControlsVisible"'))
   assert.match(stage, /const hostMediaControlsVisible = computed\(\s*\(\) => props\.mode === 'desktop'/)
-  for (const action of ['refreshMinutes', 'confirmMeetingDisclosure', 'toggleMinutesSummary']) {
+  for (const action of ['refreshMinutes', 'toggleMinutesSummary', 'openMinutesPanel']) {
     const body = stage.slice(stage.indexOf(`function ${action}`), stage.indexOf('\n}', stage.indexOf(`function ${action}`)))
     assert.ok(body.includes('minutesControlsVisible.value'), `${action} must require minutes visibility`)
   }
@@ -32,10 +32,11 @@ test('minutes panel is gated by current moderator and disappears on demotion', (
   assert.match(stage, /watch\(minutesControlsVisible, \(visible\) => \{[\s\S]*?if \(!visible\) void closeMinutesPanel\(\)/)
 })
 
-test('minutes panel exposes refresh, scoped font sizing, transcript status and disclosure', () => {
-  for (const text of ['刷新纪要', '纪要字号', '转写内容仅供本场主持人查看', '会议期间仅向当前主持人展示']) {
+test('minutes panel exposes refresh, scoped font sizing, transcript status and broadcast disclosure', () => {
+  for (const text of ['刷新纪要', '纪要字号', '转写内容仅供本场主持人查看', '会议期间仅向当前主持人展示', '已向全体参会者广播云纪要与转写启用通知']) {
     assert.ok(stage.includes(text), `expected panel text: ${text}`)
   }
+  assert.ok(!stage.includes('我已向全体参会者说明'))
 })
 
 test('minutes panel shows service summary state and pause/resume actions', () => {
@@ -47,6 +48,7 @@ test('minutes panel shows service summary state and pause/resume actions', () =>
   assert.ok(stage.includes('继续总结'))
   assert.ok(stage.includes('不影响语音转写'))
   assert.ok(!stage.includes('总结调度'))
+  assert.ok(!stage.includes('!minutesSummaryEnabled && !minutesDisclosureRecorded'))
 })
 
 test('minutes scheduling toggle does not wait for or start Jitsi transcription', () => {
