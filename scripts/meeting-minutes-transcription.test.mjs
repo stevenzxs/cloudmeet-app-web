@@ -19,7 +19,7 @@ test('minutes pause updates minutes-summary state without stopping transcription
   assert.doesNotMatch(toggle, /executeCommand\('stopRecording'/)
 })
 
-test('minutes panel opens transcription before enabling minutes and closes both', () => {
+test('minutes panel opens before transcription confirmation and keeps a retry path', () => {
   const start = stage.indexOf('async function openMinutesPanel')
   const close = stage.indexOf('async function closeMinutesPanel', start)
   const end = stage.indexOf('\n}', close)
@@ -35,10 +35,21 @@ test('minutes panel opens transcription before enabling minutes and closes both'
   assert.doesNotMatch(stage, /我已向全体参会者说明/)
   assert.match(opening, /executeCommand\('startRecording'/)
   assert.match(opening, /waitForTranscriptionStatus\(api, 'ON'\)/)
+  assert.ok(opening.indexOf('minutesPanelOpen.value = true') < opening.indexOf("waitForTranscriptionStatus(api, 'ON')"), 'show panel while startup is pending')
+  assert.match(stage, /minutesTranscriptionStatus\.value = 'starting'/)
+  assert.match(stage, /minutesTranscriptionStatus\.value = 'error'/)
+  assert.match(stage, /@click="retryMinutesTranscription"/)
   assert.match(opening, /setMeetingSummaryEnabled\(props\.roomName, hostKey\.value, true\)/)
   assert.match(closing, /executeCommand\('stopRecording'/)
+  assert.match(closing, /executeCommand\('stopRecording',\s*'file',\s*true\)/)
   assert.match(closing, /waitForTranscriptionStatus\(api, 'OFF'\)/)
   assert.match(closing, /setMeetingSummaryEnabled\(props\.roomName, hostKey\.value, false\)/)
+})
+
+test('all transcription stop commands specify Jitsi recording mode and transcription flag', () => {
+  for (const match of stage.matchAll(/executeCommand\('stopRecording'([^)]*)\)/g)) {
+    assert.match(match[1], /^,\s*'file',\s*true$/)
+  }
 })
 
 test('transcription status waiter is bounded and verifies the active meeting connection', () => {

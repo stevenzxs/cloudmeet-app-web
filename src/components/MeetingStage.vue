@@ -427,6 +427,7 @@ const minutesStatus = ref('纪要服务尚未启用')
 const minutesSummaryEnabled = ref(false)
 const minutesSummaryBusy = ref(false)
 const minutesDisclosureRecorded = ref(false)
+const minutesTranscriptionStatus = ref<'idle' | 'starting' | 'active' | 'error'>('idle')
 let minutesRequestGeneration = 0
 const TRANSCRIPTION_STATUS_TIMEOUT_MS = 15_000
 type TranscriptionStatus = 'ON' | 'OFF'
@@ -640,25 +641,64 @@ async function openMinutesPanel(): Promise<void> {
       minutesDisclosureRecorded.value = true
       api.executeCommand('sendChatMessage', '会议纪要与转写已启用。转写内容仅供本场主持人查看，文本保留 7 天；语音将由配置的语音识别服务商及 DeepSeek 处理。')
     }
+    minutesPanelOpen.value = true
+    void refreshMinutes()
+    await startMinutesTranscription(api, generation)
+  } catch (error) {
+    minutesError.value = '开启云纪要失败，请重试'
+    await refreshMinutes()
+  } finally {
+    if (generation === minutesPanelTransitionGeneration) minutesSummaryBusy.value = false
+  }
+}
+
+async function startMinutesTranscription(api: JitsiMeetExternalAPI, generation: number): Promise<void> {
+  if (minutesSummaryBusy.value && generation !== minutesPanelTransitionGeneration) return
+  minutesTranscriptionStatus.value = 'starting'
+  minutesError.value = ''
+  try {
+    if (jitsiApi.value !== api || status.value !== 'joined' || !minutesControlsVisible.value) {
+      throw new Error('会议连接或主持人权限已变化')
+    }
     api.executeCommand('startRecording', { transcription: true })
     await waitForTranscriptionStatus(api, 'ON')
     if (generation !== minutesPanelTransitionGeneration || !minutesControlsVisible.value) return
-    await setMeetingSummaryEnabled(props.roomName, hostKey.value, true)
-    if (generation !== minutesPanelTransitionGeneration || !minutesControlsVisible.value) {
-      api.executeCommand('stopRecording')
-      return
-    }
-    minutesSummaryEnabled.value = true
-    minutesPanelOpen.value = true
-    void refreshMinutes()
+    minutesTranscriptionStatus.value = 'active'
   } catch (error) {
+    if (generation !== minutesPanelTransitionGeneration || !minutesControlsVisible.value) return
+    minutesTranscriptionStatus.value = 'error'
     minutesError.value = error instanceof Error && error.message.includes('超时')
       ? '转写启动未确认，请检查会议转写服务后重试'
-      : '开启云纪要失败，请重试'
+      : '转写启动失败，请检查会议服务后重试'
     if (jitsiApi.value === api && status.value === 'joined') {
-      try { api.executeCommand('stopRecording') } catch { /* Meeting may already be closing. */ }
+      try { api.executeCommand('stopRecording', 'file', true) } catch { /* Meeting may already be closing. */ }
     }
+    return
+  }
+  try {
+    await setMeetingSummaryEnabled(props.roomName, hostKey.value, true)
+    if (generation === minutesPanelTransitionGeneration && minutesControlsVisible.value) {
+      minutesSummaryEnabled.value = true
+      void refreshMinutes()
+    }
+  } catch {
+    if (generation !== minutesPanelTransitionGeneration || !minutesControlsVisible.value) return
+    minutesError.value = '语音转写已开启，但纪要总结启动失败，请重试'
     await refreshMinutes()
+  }
+}
+
+async function retryMinutesTranscription(): Promise<void> {
+  if (!minutesPanelOpen.value || !minutesControlsVisible.value || minutesSummaryBusy.value) return
+  const api = jitsiApi.value
+  if (!api || status.value !== 'joined' || !getJoinedModeratorConference(api)) {
+    minutesError.value = '会议连接或主持人权限已变化，请重试'
+    return
+  }
+  const generation = ++minutesPanelTransitionGeneration
+  minutesSummaryBusy.value = true
+  try {
+    await startMinutesTranscription(api, generation)
   } finally {
     if (generation === minutesPanelTransitionGeneration) minutesSummaryBusy.value = false
   }
@@ -678,9 +718,11 @@ async function closeMinutesPanel(): Promise<void> {
   minutesError.value = ''
   if (wasOpen && api && meetingJoined) {
     try {
-      api.executeCommand('stopRecording')
+      api.executeCommand('stopRecording', 'file', true)
       if (canControlMeeting) await waitForTranscriptionStatus(api, 'OFF')
+      if (generation === minutesPanelTransitionGeneration) minutesTranscriptionStatus.value = 'idle'
     } catch {
+      if (generation === minutesPanelTransitionGeneration) minutesTranscriptionStatus.value = 'error'
       minutesError.value = '转写停止未确认，请稍后检查会议状态'
     }
   }
@@ -4398,7 +4440,7 @@ onBeforeUnmount(() => {
       aria-label="云纪要与转写"
     >
       <header class="meeting-minutes-panel__header">
-        <div><h2>云纪要</h2><span class="meeting-minutes-panel__status">{{ minutesStatus }}</span></div>
+        <div><h2>云纪要</h2><span class="meeting-minutes-panel__status">{{ minutesTranscriptionStatus === 'starting' ? '正在启动语音转写…' : minutesTranscriptionStatus === 'active' ? '语音转写已开启' : minutesTranscriptionStatus === 'error' ? '语音转写未确认' : minutesStatus }}</span></div>
         <div class="meeting-minutes-panel__tools">
           <button type="button" title="刷新纪要" aria-label="刷新纪要" :disabled="minutesLoading" @click="refreshMinutes">↻</button>
           <label title="纪要字号">字号
@@ -4411,7 +4453,8 @@ onBeforeUnmount(() => {
       </header>
       <p class="meeting-minutes-panel__disclosure">会议期间仅向当前主持人展示；转写内容仅供本场主持人查看。</p>
       <p v-if="minutesError" class="meeting-minutes-panel__message" role="alert">{{ minutesError }}</p>
-      <div v-else-if="minutesLoading && !minutesSegments.length" class="meeting-minutes-panel__message" role="status">正在读取…</div>
+      <button v-if="minutesTranscriptionStatus === 'error'" type="button" class="meeting-minutes-panel__retry" :disabled="minutesSummaryBusy" @click="retryMinutesTranscription">{{ minutesSummaryBusy ? '正在重试…' : '重试语音转写' }}</button>
+      <div v-if="minutesLoading && !minutesSegments.length" class="meeting-minutes-panel__message" role="status">正在读取…</div>
       <div v-else-if="!minutesSegments.length" class="meeting-minutes-panel__message">{{ minutesStatus }}</div>
       <section v-if="minutesSummaryText || minutesStatus === '纪要总结已暂停' || minutesStatus === '正在生成纪要' || minutesStatus === '纪要生成失败，保留上次结果'" class="meeting-minutes-panel__summary" :style="{ '--minutes-font-size': `${minutesFontSize}px` }" aria-label="会议纪要">
         <h3>会议纪要</h3>
@@ -4782,6 +4825,7 @@ onBeforeUnmount(() => {
 .meeting-minutes-panel__speaker { color: var(--text-low, #9aa6b7); font-size: 11px; }
 .meeting-minutes-panel__footer { min-height: 44px; padding: 8px 14px; color: var(--text-low, #9aa6b7); font-size: 12px; border-top: 1px solid var(--border-subtle, rgba(255,255,255,.1)); }
 .meeting-minutes-panel__footer button:disabled { opacity: .55; cursor: not-allowed; }
+.meeting-minutes-panel__retry { align-self: center; margin: 0 16px 12px; padding: 7px 12px; color: inherit; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18); border-radius: 6px; }
 .meeting-stage--mobile-browser .meeting-minutes-panel { top: 12px; right: 10px; bottom: calc(var(--custom-toolbar-height) + 8px); width: min(420px, calc(100% - 20px)); }
 .meeting-stage--mobile-browser .meeting-stage__toolbar-slot {
   position: absolute;
