@@ -551,10 +551,7 @@ const minutesControlsVisible = computed(
 )
 
 watch(minutesControlsVisible, (visible) => {
-  if (!visible) {
-    stopMinutesAutoRefresh()
-    void closeMinutesPanel()
-  }
+  if (!visible) void closeMinutesPanel()
 })
 
 function parseMinutesSummary(content: string): { summary: string; todos: string[] } {
@@ -4217,8 +4214,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  stopMinutesAutoRefresh()
   if (sharingRecordingWindow.__cloudmeetRecording === sharingRecordingControl) delete sharingRecordingWindow.__cloudmeetRecording
+  stopMinutesAutoRefresh()
   if (meetingSubjectRefreshTimer !== undefined) window.clearInterval(meetingSubjectRefreshTimer)
   window.removeEventListener('message', handleDesktopShellMessage)
   recordingTranscodes.clear()

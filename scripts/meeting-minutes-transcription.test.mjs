@@ -78,7 +78,7 @@ test('minutes panel auto-refreshes silently and cleans up its timer', () => {
   assert.match(stage, /document\.hidden \|\| minutesLoading\.value \|\| minutesSummaryBusy\.value/)
   assert.match(stage, /void refreshMinutes\(true\)/)
   assert.match(stage, /@click="refreshMinutes\(\)"/)
-  assert.match(stage, /onBeforeUnmount\(\(\) => \{\s*stopMinutesAutoRefresh\(\)/)
+  assert.match(stage, /onBeforeUnmount\(\(\) => \{\s*if \(sharingRecordingWindow[\s\S]*?stopMinutesAutoRefresh\(\)/)
   assert.match(stage, /if \(!silent\) \{\s*minutesLoading\.value = true/)
 })
 
