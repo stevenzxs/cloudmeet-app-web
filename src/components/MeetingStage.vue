@@ -420,6 +420,7 @@ const bannerPanelOpen = ref(false)
 const minutesPanelOpen = ref(false)
 const minutesSegments = ref<{ timestamp: string; text: string; speakerId: string | null }[]>([])
 const minutesSummaryText = ref('')
+const minutesSummaryTodos = ref<string[]>([])
 const minutesLoading = ref(false)
 const minutesError = ref('')
 const minutesFontSize = ref(15)
@@ -429,6 +430,8 @@ const minutesSummaryBusy = ref(false)
 const minutesDisclosureRecorded = ref(false)
 const minutesTranscriptionStatus = ref<'idle' | 'starting' | 'active' | 'error'>('idle')
 let minutesRequestGeneration = 0
+let minutesRefreshTimer: number | undefined
+const MINUTES_REFRESH_INTERVAL_MS = 5_000
 const TRANSCRIPTION_STATUS_TIMEOUT_MS = 15_000
 type TranscriptionStatus = 'ON' | 'OFF'
 let minutesPanelTransitionGeneration = 0
@@ -548,8 +551,55 @@ const minutesControlsVisible = computed(
 )
 
 watch(minutesControlsVisible, (visible) => {
-  if (!visible) void closeMinutesPanel()
+  if (!visible) {
+    stopMinutesAutoRefresh()
+    void closeMinutesPanel()
+  }
 })
+
+function parseMinutesSummary(content: string): { summary: string; todos: string[] } {
+  if (!content) return { summary: '', todos: [] }
+  try {
+    const parsed = JSON.parse(content) as { summary?: unknown; todos?: unknown } | null
+    if (parsed && typeof parsed === 'object' && typeof parsed.summary === 'string') {
+      const todos = Array.isArray(parsed.todos)
+        ? parsed.todos.map((item) => {
+            if (typeof item === 'string') return item.trim()
+            if (item && typeof item === 'object') {
+              const record = item as Record<string, unknown>
+              const task = [record.task, record.text, record.title, record.content]
+                .find((value): value is string => typeof value === 'string' && Boolean(value.trim()))
+              const owner = [record.owner, record.assignee, record.responsible]
+                .find((value): value is string => typeof value === 'string' && Boolean(value.trim()))
+              if (!task) return ''
+              return owner ? `${task}（${owner}）` : task
+            }
+            return ''
+          }).filter(Boolean)
+        : []
+      return { summary: parsed.summary, todos }
+    }
+  } catch {
+    // Plain-text summaries from older providers are rendered as-is.
+  }
+  return { summary: content, todos: [] }
+}
+
+function stopMinutesAutoRefresh(): void {
+  if (minutesRefreshTimer !== undefined) {
+    window.clearInterval(minutesRefreshTimer)
+    minutesRefreshTimer = undefined
+  }
+}
+
+function startMinutesAutoRefresh(): void {
+  stopMinutesAutoRefresh()
+  minutesRefreshTimer = window.setInterval(() => {
+    if (document.hidden || minutesLoading.value || minutesSummaryBusy.value) return
+    if (!minutesPanelOpen.value || !minutesControlsVisible.value) return
+    void refreshMinutes(true)
+  }, MINUTES_REFRESH_INTERVAL_MS)
+}
 
 function waitForTranscriptionStatus(api: JitsiMeetExternalAPI, expected: TranscriptionStatus): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -572,19 +622,23 @@ function waitForTranscriptionStatus(api: JitsiMeetExternalAPI, expected: Transcr
   })
 }
 
-async function refreshMinutes(): Promise<void> {
+async function refreshMinutes(silent = false): Promise<void> {
   if (!minutesControlsVisible.value || !hostKey.value) return
   const generation = ++minutesRequestGeneration
-  minutesLoading.value = true
-  minutesError.value = ''
+  if (!silent) {
+    minutesLoading.value = true
+    minutesError.value = ''
+  }
   try {
     const [page, minutes] = await Promise.all([
       fetchMeetingTranscripts(props.roomName, hostKey.value, undefined, 500),
       fetchMeetingMinutes(props.roomName, hostKey.value),
     ])
     if (generation !== minutesRequestGeneration || !minutesControlsVisible.value) return
+    const parsedSummary = parseMinutesSummary(minutes.content)
     minutesSegments.value = page
-    minutesSummaryText.value = minutes.content
+    minutesSummaryText.value = parsedSummary.summary
+    minutesSummaryTodos.value = parsedSummary.todos
     minutesDisclosureRecorded.value = minutes.disclosedAt != null
     minutesSummaryEnabled.value = minutes.status !== 'PAUSED'
     minutesStatus.value = minutes.status === 'PAUSED' ? '纪要总结已暂停'
@@ -592,11 +646,12 @@ async function refreshMinutes(): Promise<void> {
         : minutes.status === 'FAILED' ? '纪要生成失败，保留上次结果'
           : minutes.status === 'IDLE' ? '纪要总结已开启，等待生成' : minutes.content ? '滚动纪要' : page.length ? '等待纪要生成' : '等待转写内容'
     if (minutes.lastErrorCode) minutesError.value = `纪要服务暂不可用（${minutes.lastErrorCode}）`
+    else if (silent) minutesError.value = ''
   } catch {
     if (generation !== minutesRequestGeneration) return
-    minutesError.value = '读取转写失败，请重试'
+    if (!silent) minutesError.value = '读取转写失败，请重试'
   } finally {
-    if (generation === minutesRequestGeneration) minutesLoading.value = false
+    if (generation === minutesRequestGeneration && !silent) minutesLoading.value = false
   }
 }
 
@@ -639,9 +694,10 @@ async function openMinutesPanel(): Promise<void> {
     if (!minutesDisclosureRecorded.value) {
       await recordMeetingDisclosure(props.roomName, hostKey.value)
       minutesDisclosureRecorded.value = true
-      api.executeCommand('sendChatMessage', '会议纪要与转写已启用。转写内容仅供本场主持人查看，文本保留 7 天；语音将由配置的语音识别服务商及 DeepSeek 处理。')
+      api.executeCommand('sendChatMessage', '会议纪要与转写已启用。转写内容仅供本场主持人查看，文本保留 7 天；语音转写与纪要总结将由阿里云百炼处理。')
     }
     minutesPanelOpen.value = true
+    startMinutesAutoRefresh()
     void refreshMinutes()
     await startMinutesTranscription(api, generation)
   } catch (error) {
@@ -705,6 +761,7 @@ async function retryMinutesTranscription(): Promise<void> {
 }
 
 async function closeMinutesPanel(): Promise<void> {
+  stopMinutesAutoRefresh()
   const wasOpen = minutesPanelOpen.value
   minutesPanelOpen.value = false
   minutesRequestGeneration++
@@ -4160,6 +4217,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  stopMinutesAutoRefresh()
   if (sharingRecordingWindow.__cloudmeetRecording === sharingRecordingControl) delete sharingRecordingWindow.__cloudmeetRecording
   if (meetingSubjectRefreshTimer !== undefined) window.clearInterval(meetingSubjectRefreshTimer)
   window.removeEventListener('message', handleDesktopShellMessage)
@@ -4442,7 +4500,7 @@ onBeforeUnmount(() => {
       <header class="meeting-minutes-panel__header">
         <div><h2>云纪要</h2><span class="meeting-minutes-panel__status">{{ minutesTranscriptionStatus === 'starting' ? '正在启动语音转写…' : minutesTranscriptionStatus === 'active' ? '语音转写已开启' : minutesTranscriptionStatus === 'error' ? '语音转写未确认' : minutesStatus }}</span></div>
         <div class="meeting-minutes-panel__tools">
-          <button type="button" title="刷新纪要" aria-label="刷新纪要" :disabled="minutesLoading" @click="refreshMinutes">↻</button>
+          <button type="button" title="刷新纪要" aria-label="刷新纪要" :disabled="minutesLoading" @click="refreshMinutes()">↻</button>
           <label title="纪要字号">字号
             <select v-model.number="minutesFontSize" aria-label="纪要字号">
               <option :value="13">小</option><option :value="15">中</option><option :value="18">大</option><option :value="22">特大</option>
@@ -4456,12 +4514,15 @@ onBeforeUnmount(() => {
       <button v-if="minutesTranscriptionStatus === 'error'" type="button" class="meeting-minutes-panel__retry" :disabled="minutesSummaryBusy" @click="retryMinutesTranscription">{{ minutesSummaryBusy ? '正在重试…' : '重试语音转写' }}</button>
       <div v-if="minutesLoading && !minutesSegments.length" class="meeting-minutes-panel__message" role="status">正在读取…</div>
       <div v-else-if="!minutesSegments.length" class="meeting-minutes-panel__message">{{ minutesStatus }}</div>
-      <section v-if="minutesSummaryText || minutesStatus === '纪要总结已暂停' || minutesStatus === '正在生成纪要' || minutesStatus === '纪要生成失败，保留上次结果'" class="meeting-minutes-panel__summary" :style="{ '--minutes-font-size': `${minutesFontSize}px` }" aria-label="会议纪要">
+      <section v-if="minutesSummaryText || minutesSummaryTodos.length || minutesStatus === '纪要总结已暂停' || minutesStatus === '正在生成纪要' || minutesStatus === '纪要生成失败，保留上次结果'" class="meeting-minutes-panel__summary" :class="{ 'meeting-minutes-panel__summary--compact': minutesSegments.length }" :style="{ '--minutes-font-size': `${minutesFontSize}px` }" aria-label="会议纪要">
         <h3>会议纪要</h3>
         <p v-if="!minutesSummaryText">尚无已生成的纪要</p>
         <p v-else>{{ minutesSummaryText }}</p>
+        <ul v-if="minutesSummaryTodos.length" class="meeting-minutes-panel__todos" aria-label="待办事项">
+          <li v-for="(todo, index) in minutesSummaryTodos" :key="`${index}-${todo}`">{{ todo }}</li>
+        </ul>
       </section>
-      <ol v-else class="meeting-minutes-panel__transcript" :style="{ '--minutes-font-size': `${minutesFontSize}px` }" aria-label="转写内容">
+      <ol v-if="minutesSegments.length" class="meeting-minutes-panel__transcript" :style="{ '--minutes-font-size': `${minutesFontSize}px` }" aria-label="转写内容">
         <li v-for="(segment, index) in minutesSegments" :key="`${segment.timestamp}-${index}`">
           <time>{{ new Date(segment.timestamp).toLocaleTimeString() }}</time>
           <span v-if="segment.speakerId" class="meeting-minutes-panel__speaker">{{ segment.speakerId }}</span>
@@ -4821,6 +4882,8 @@ onBeforeUnmount(() => {
 .meeting-minutes-panel__summary { flex: 1; overflow: auto; padding: 4px 16px 16px; font-size: var(--minutes-font-size, 15px); line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
 .meeting-minutes-panel__summary h3 { margin: 8px 0; font-size: 13px; color: var(--text-low, #aab4c2); }
 .meeting-minutes-panel__summary p { margin: 0; }
+.meeting-minutes-panel__summary--compact { flex: 0 1 auto; max-height: 42%; border-bottom: 1px solid var(--border-subtle, rgba(255,255,255,.1)); }
+.meeting-minutes-panel__todos { margin: 6px 0 0; padding-left: 18px; }
 .meeting-minutes-panel__transcript time,
 .meeting-minutes-panel__speaker { color: var(--text-low, #9aa6b7); font-size: 11px; }
 .meeting-minutes-panel__footer { min-height: 44px; padding: 8px 14px; color: var(--text-low, #9aa6b7); font-size: 12px; border-top: 1px solid var(--border-subtle, rgba(255,255,255,.1)); }
