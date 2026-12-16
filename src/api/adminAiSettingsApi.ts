@@ -12,6 +12,23 @@ export interface AiProviderSettings {
 export interface AdminAiSettings {
   asr: AiProviderSettings
   minutes: AiProviderSettings
+  servicePlan?: ServicePlanSettings
+}
+
+export type MeetingServicePlan = 'BAILIAN' | 'MEETING_MANAGEMENT'
+export interface ServicePlanSettings {
+  plan: MeetingServicePlan
+  source: 'compose' | 'admin'
+  asrWebSocketUrl?: string
+  summaryUrl?: string
+  minutesUrl?: string
+  configured: boolean
+}
+export interface ServicePlanSettingsUpdate {
+  plan: MeetingServicePlan
+  asrWebSocketUrl?: string
+  summaryUrl?: string
+  minutesUrl?: string
 }
 
 export interface AsrSettingsUpdate { apiKey?: string; workspaceId: string; model: string }
@@ -25,4 +42,6 @@ export const adminAiSettingsApi = {
   clearAsr(): Promise<void> { return del<void>(`${BASE}/asr`) },
   saveMinutes(value: MinutesSettingsUpdate): Promise<void> { return put<void, MinutesSettingsUpdate>(`${BASE}/minutes`, value) },
   clearMinutes(): Promise<void> { return del<void>(`${BASE}/minutes`) },
+  saveServicePlan(value: ServicePlanSettingsUpdate): Promise<void> { return put<void, ServicePlanSettingsUpdate>(`${BASE}/service-plan`, value) },
+  clearServicePlan(): Promise<void> { return del<void>(`${BASE}/service-plan`) },
 }
