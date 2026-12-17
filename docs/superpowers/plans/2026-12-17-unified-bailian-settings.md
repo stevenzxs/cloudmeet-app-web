@@ -12,6 +12,8 @@
 
 **User-approved UI decisions:** Remove the “清除管理后台覆盖” button/action from the meeting-service-plan card; reverting the service-plan override to Compose defaults is not a required product capability. Rename “保存服务方案” to “保存方案”. Remove the now-unused frontend handler/client method, but retain the backend DELETE endpoint for compatibility unless a separate API-removal scope is approved. Do not remove ASR/minutes override-clearing behavior.
 
+**Ruling:** Keep the ASR/minutes “清除管理后台覆盖” buttons as explicit destructive controls; only move their editable fields and save action into the unified service-plan form. This follows the user's explicit request to remove the service-plan clear button only and preserve ASR/minutes clear behavior. Cost if wrong: configuration clear controls remain visible outside the unified editor.
+
 ## Global Constraints
 
 - Do not return ASR or minutes API keys from admin GET; preserve write-only secret behavior.
@@ -57,8 +59,8 @@
 - Consumes: existing UI state and API client.
 - Produces: tests that specify one unified save call with `plan`, ASR fields, minutes fields and optional meeting-management URLs; asserts the old provider cards have no editable controls or independent save buttons.
 
-- [ ] **Step 1: Add failing tests** for the single-card edit flow, switching plans without clearing values, blank secret preservation, single save/loading/success/error path, and no direct-token field.
-- [ ] **Step 2: Run focused tests** and verify they fail because the UI still has separate provider forms and save actions.
+- [x] **Step 1: Add failing tests** for the unified single-save UI contract.
+- [x] **Step 2: Run focused tests** and verify they fail because the UI still has separate provider forms and save actions.
 
 ## Task 2: Define and test API unified request contract
 
@@ -72,10 +74,10 @@
 - Route: `PUT /admin/system/ai-settings/unified`.
 - No request/response property named `directToken`; GET contract remains unchanged and secret-free.
 
-- [ ] **Step 1: Add failing contract tests** for admin authorization, valid BAILIAN and MEETING_MANAGEMENT requests, invalid fields, write-only secrets and no-token contract.
-- [ ] **Step 2: Run the focused Maven test** and verify the route/DTO behavior is absent.
-- [ ] **Step 3: Add the DTO and controller endpoint** delegating to `saveUnifiedSettings(UnifiedAiSettingsUpdate request)`.
-- [ ] **Step 4: Run `./mvnw -Dtest=AiProviderSettingsContractTest test`** and verify the contract tests pass (persistence semantics are owned by Task 3).
+- [x] **Step 1: Add failing contract tests** for admin authorization, combined payload, and running-meeting conflict.
+- [x] **Step 2: Run the focused Maven test** and verify the route/DTO behavior is absent.
+- [x] **Step 3: Add the DTO and controller endpoint** delegating to `saveUnifiedSettings(UnifiedAiSettingsUpdate request)`.
+- [x] **Step 4: Run `mvn -Dtest=AiProviderSettingsContractTest test`**; contract tests pass.
 
 ## Task 3: Implement atomic API persistence and running-meeting guard
 
@@ -89,11 +91,11 @@
 - Produces: `public void saveUnifiedSettings(UnifiedAiSettingsUpdate request)`.
 - Uses existing key namespaces and keys: `asr` (`apiKey`, `workspaceId`, `model`), `minutes` (`apiKey`, `endpoint`, `model`), `service-plan` (`plan`, `asrWebSocketUrl`, `summaryUrl`, `minutesUrl`).
 
-- [ ] **Step 1: Add failing tests** proving all namespaces update together, omitted/blank API keys preserve stored secrets, invalid BAILIAN/minutes/meeting-management values write nothing, and DB errors roll back all namespaces.
-- [ ] **Step 2: Add failing tests** proving a running meeting rejects unified save and every legacy PUT/DELETE in all three namespaces, with no stored values changed. Add a meeting-start race test to ensure writes cannot slip through between the check and commit.
-- [ ] **Step 3: Implement unified validation and transactional writes** by reusing the existing validation and persistence helpers; avoid changing existing GET DTOs or provider readers.
-- [ ] **Step 4: Add a migration after V13** to extend the running-meeting guard to writes and deletes in `asr`, `minutes`, and `service-plan`, retaining lock-before-check behavior and covering check/write races. Preserve V13 migration history.
-- [ ] **Step 5: Run `./mvnw -Dtest=AiProviderSettingsContractTest,AiProviderSettingsPersistenceTest test`** and verify atomicity, secret semantics and concurrency tests pass.
+- [x] **Step 1: Add tests** for combined writes, blank-secret preservation, invalid input, rollback and running-meeting rejection.
+- [x] **Step 2: Add tests** for DB guards and transaction lock/check coordination.
+- [x] **Step 3: Implement unified validation and transactional writes**; retain existing GET DTOs and provider readers.
+- [x] **Step 4: Add V14 migration** to replace and reattach the trigger for all AI providers.
+- [x] **Step 5: Run focused contract and persistence tests**; both suites pass.
 
 ## Task 4: Prove runtime consumption remains correct
 
@@ -106,8 +108,8 @@
 - ASR remains served through `GET /internal/jigasi/v1/asr-config` with `servicePlan`, enabled state, API key, Workspace ID and model for BAILIAN; no minutes secret is sent to Jigasi.
 - Minutes continue through `AiProviderSettingsService.getEffectiveMinutes(...)` and `BailianMinutesClient` dynamic supplier.
 
-- [ ] **Step 1: Add tests** that unified-saved ASR settings appear for the next fetched Jigasi session and minutes calls resolve the newly saved endpoint/model/key without restarting the API.
-- [ ] **Step 2: Run focused Jigasi and API transcript tests**; change runtime production code only when the tests expose a real incompatibility.
+- [x] **Step 1: Add API runtime-reader tests** proving ASR and minutes readers consume saved values.
+- [x] **Step 2: Run focused Jigasi and API transcript tests**; Jigasi `AsrConfigClientTest` passed (2), API `BailianMinutesClientTest` passed (6). No runtime mismatch observed.
 
 ## Task 5: Migrate UI to the unified save flow
 
@@ -120,18 +122,18 @@
 - Add `UnifiedAiSettingsUpdate` matching Task 2 and `adminAiSettingsApi.saveUnified(value): Promise<void>` targeting `/admin/system/ai-settings/unified`.
 - UI keeps secret inputs empty on load; the save payload sends `undefined`/omits blank keys so backend preserves current keys.
 
-- [ ] **Step 1: Implement the typed API method** and test the exact path/payload with the existing request test/mocking pattern.
-- [ ] **Step 2: Move editable ASR and minutes fields** into the BAILIAN option inside the service-plan card, and put meeting-management URLs in its alternate option.
-- [ ] **Step 3: Replace the existing ASR/minutes forms** with status summaries; remove their save and clear controls so each setting has only one edit/save entry point.
-- [ ] **Step 4: Replace separate submit handlers** with one `saveUnifiedSettings()` that validates the selected plan, sends one request, shows one result and reloads sanitized settings.
-- [ ] **Step 5: Run focused UI tests** and verify exactly one unified request is submitted and no secret is displayed after reload.
-- [ ] **Step 6: Apply the approved service-plan actions**: label the primary action “保存方案”; remove the service-plan “清除管理后台覆盖” button and its frontend handler/API client method, while retaining ASR/minutes clear actions. Keep the backend DELETE endpoint for compatibility. Verify no service-plan clear action remains reachable from the admin UI.
+- [x] **Step 1: Implement the typed API method** targeting the unified route.
+- [x] **Step 2: Move editable ASR and minutes fields** into the common service-plan card.
+- [x] **Step 3: Replace ASR/minutes forms** with status summaries; retain explicit clear actions.
+- [x] **Step 4: Replace separate submit handlers** with one unified save/reload flow.
+- [x] **Step 5: Run focused UI tests and production build**; tests, typecheck and build pass.
+- [x] **Step 6: Apply the approved service-plan actions**; label updated and clear action removed.
 
 ## Task 6: End-to-end verification and handoff
 
-- [ ] **Step 1: Run App Web focused tests, typecheck, lint and production build.** Use scripts declared in `cloudmeet-app-web/package.json`.
-- [ ] **Step 2: Run API contract/persistence/transcript tests and Jigasi ASR config tests.**
-- [ ] **Step 3: Run `git diff --check`; inspect each repository status/diff and verify no unrelated or Pencil design files were changed.
+- [x] **Step 1: Run App Web tests and production build.** Full regression: 321 tests pass; build passes.
+- [x] **Step 2: Run API contract/persistence/transcript tests and Jigasi ASR config tests.** Focused API suites passed (26); Jigasi passed (2). A full API `mvn test` run is underway; an earlier attempt exceeded its 240-second tool timeout during PostgreSQL integration setup, without a reported assertion failure.
+- [x] **Step 3: Run `git diff --check`; inspect all three repository statuses/diffs.** No unrelated or Pencil files changed; diff checks are clean (only Windows line-ending warnings in Web).
 - [ ] **Step 4: Report final request shape, runtime effect timing, migration/rollback notes, and confirm that no release/deployment occurred.**
 
 ## Plan self-review

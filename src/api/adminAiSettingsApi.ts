@@ -33,6 +33,14 @@ export interface ServicePlanSettingsUpdate {
 
 export interface AsrSettingsUpdate { apiKey?: string; workspaceId: string; model: string }
 export interface MinutesSettingsUpdate { apiKey?: string; endpoint: string; model: string }
+export interface UnifiedAiSettingsUpdate extends ServicePlanSettingsUpdate {
+  asrApiKey?: string
+  asrWorkspaceId: string
+  asrModel: string
+  minutesApiKey?: string
+  minutesEndpoint: string
+  minutesModel: string
+}
 
 const BASE = '/admin/system/ai-settings'
 
@@ -43,4 +51,5 @@ export const adminAiSettingsApi = {
   saveMinutes(value: MinutesSettingsUpdate): Promise<void> { return put<void, MinutesSettingsUpdate>(`${BASE}/minutes`, value) },
   clearMinutes(): Promise<void> { return del<void>(`${BASE}/minutes`) },
   saveServicePlan(value: ServicePlanSettingsUpdate): Promise<void> { return put<void, ServicePlanSettingsUpdate>(`${BASE}/service-plan`, value) },
+  saveUnified(value: UnifiedAiSettingsUpdate): Promise<void> { return put<void, UnifiedAiSettingsUpdate>(`${BASE}/unified`, value) },
 }

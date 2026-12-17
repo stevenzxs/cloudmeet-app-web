@@ -7,7 +7,7 @@ const current = ref<ThemeMode>(getCurrentTheme())
 const stopSync = onThemeChange(theme => { current.value = theme })
 const settings = ref<AdminAiSettings | null>(null)
 const loading = ref(false)
-const saving = ref<'asr' | 'minutes' | 'service-plan' | null>(null)
+const saving = ref<'unified' | 'asr' | 'minutes' | 'service-plan' | null>(null)
 const error = ref('')
 const notice = ref('')
 const asrKey = ref('')
@@ -38,6 +38,8 @@ async function loadSettings(): Promise<void> {
   error.value = ''
   try {
     settings.value = await adminAiSettingsApi.get()
+    asrKey.value = ''
+    minutesKey.value = ''
     asrWorkspace.value = settings.value.asr.workspaceId ?? ''
     asrModel.value = settings.value.asr.model
     minutesEndpoint.value = settings.value.minutes.endpoint ?? ''
@@ -48,28 +50,6 @@ async function loadSettings(): Promise<void> {
     serviceMinutesUrl.value = settings.value.servicePlan?.minutesUrl ?? ''
   } catch (cause) { error.value = cause instanceof Error ? cause.message : '读取 AI 配置失败' }
   finally { loading.value = false }
-}
-
-async function saveAsr(): Promise<void> {
-  if (!asrWorkspace.value.trim() || !asrModel.value.trim()) { error.value = 'Workspace ID 和模型不能为空'; return }
-  saving.value = 'asr'; error.value = ''; notice.value = ''
-  try {
-    await adminAiSettingsApi.saveAsr({ apiKey: asrKey.value || undefined, workspaceId: asrWorkspace.value.trim(), model: asrModel.value.trim() })
-    asrKey.value = ''; notice.value = '已保存。新建转录会话使用最新配置；进行中的会话不受影响，无需重启 Jigasi。'
-    await loadSettings()
-  } catch (cause) { error.value = cause instanceof Error ? cause.message : '保存 ASR 配置失败' }
-  finally { saving.value = null }
-}
-
-async function saveMinutes(): Promise<void> {
-  if (!minutesEndpoint.value.trim() || !minutesModel.value.trim()) { error.value = 'Endpoint 和模型不能为空'; return }
-  saving.value = 'minutes'; error.value = ''; notice.value = ''
-  try {
-    await adminAiSettingsApi.saveMinutes({ apiKey: minutesKey.value || undefined, endpoint: minutesEndpoint.value.trim(), model: minutesModel.value.trim() })
-    minutesKey.value = ''; notice.value = '会议总结配置已保存。'
-    await loadSettings()
-  } catch (cause) { error.value = cause instanceof Error ? cause.message : '保存总结配置失败' }
-  finally { saving.value = null }
 }
 
 async function clearProvider(provider: 'asr' | 'minutes'): Promise<void> {
@@ -87,21 +67,30 @@ function isRunningMeetingConflict(cause: unknown): boolean {
   return cause instanceof Error && /409|进行中|running/i.test(cause.message)
 }
 
-async function saveServicePlan(): Promise<void> {
+async function saveUnifiedSettings(): Promise<void> {
+  if (!asrWorkspace.value.trim() || !asrModel.value.trim()) { error.value = 'Workspace ID 和语音识别模型不能为空'; return }
+  if (!minutesEndpoint.value.trim() || !minutesModel.value.trim()) { error.value = '总结 Endpoint 和模型不能为空'; return }
   if (servicePlan.value === 'MEETING_MANAGEMENT'
     && (!serviceAsrUrl.value.trim() || !serviceSummaryUrl.value.trim() || !serviceMinutesUrl.value.trim())) {
     error.value = '会管方案需要填写 ASR、会中总结和会议纪要三个服务地址'
     return
   }
-  saving.value = 'service-plan'; error.value = ''; notice.value = ''
+  saving.value = 'unified'; error.value = ''; notice.value = ''
   try {
-    await adminAiSettingsApi.saveServicePlan({
+    await adminAiSettingsApi.saveUnified({
       plan: servicePlan.value,
+      asrApiKey: asrKey.value || undefined,
+      asrWorkspaceId: asrWorkspace.value.trim(),
+      asrModel: asrModel.value.trim(),
+      minutesApiKey: minutesKey.value || undefined,
+      minutesEndpoint: minutesEndpoint.value.trim(),
+      minutesModel: minutesModel.value.trim(),
       asrWebSocketUrl: serviceAsrUrl.value.trim() || undefined,
       summaryUrl: serviceSummaryUrl.value.trim() || undefined,
       minutesUrl: serviceMinutesUrl.value.trim() || undefined,
     })
-    notice.value = '会议纪要服务方案已保存，新建会议将使用该方案。'
+    asrKey.value = ''; minutesKey.value = ''
+    notice.value = 'AI 配置与会议纪要服务方案已统一保存。'
     await loadSettings()
   } catch (cause) {
     error.value = isRunningMeetingConflict(cause)
@@ -152,37 +141,36 @@ onMounted(loadSettings)
     <div v-if="notice" role="status" class="settings-message">{{ notice }}</div>
     <section class="settings-card provider-card">
       <div class="settings-head"><h2 class="settings-title">阿里百炼实时语音识别</h2><p class="settings-sub">{{ loading ? '正在读取配置…' : `配置来源：${settings?.asr.source === 'admin' ? '管理后台覆盖' : 'Compose 默认'} · ${settings?.asr.enabled ? '已启用' : '已禁用'}` }}</p></div>
-      <label class="field-label">API Key <span v-if="settings?.asr.secretConfigured" class="configured">已配置（仅写入，不回显）</span><input v-model="asrKey" type="password" autocomplete="new-password" placeholder="留空则保持现有密钥" /></label>
-      <label class="field-label">北京 Workspace ID<input v-model="asrWorkspace" autocomplete="off" /></label>
-      <label class="field-label">模型<input v-model="asrModel" autocomplete="off" /></label>
-      <div class="provider-actions"><button class="action-button is-primary" :disabled="saving !== null" @click="saveAsr">{{ saving === 'asr' ? '保存中…' : '保存实时识别配置' }}</button><button class="action-button" :disabled="saving !== null" @click="clearProvider('asr')">清除管理后台覆盖</button></div>
-      <p class="settings-sub">新建转录会话使用最新配置；进行中的会话不受影响，无需重启 Jigasi。</p>
+      <p class="settings-sub">Workspace ID：{{ asrWorkspace || '未设置' }} · 模型：{{ asrModel || '未设置' }} · {{ settings?.asr.secretConfigured ? 'API Key 已配置' : 'API Key 未配置' }}</p>
+      <p class="settings-sub">配置请在下方“会议纪要服务方案”卡片统一编辑和保存；进行中的转录会话不受后续配置影响。</p>
+      <div class="provider-actions"><button class="action-button" :disabled="saving !== null" @click="clearProvider('asr')">清除管理后台覆盖</button></div>
     </section>
     <section class="settings-card provider-card">
       <div class="settings-head"><h2 class="settings-title">千问会议总结</h2><p class="settings-sub">{{ loading ? '正在读取配置…' : `配置来源：${settings?.minutes.source === 'admin' ? '管理后台覆盖' : 'Compose 默认'} · ${settings?.minutes.enabled ? '已启用' : '已禁用'}` }}</p></div>
-      <label class="field-label">API Key <span v-if="settings?.minutes.secretConfigured" class="configured">已配置（仅写入，不回显）</span><input v-model="minutesKey" type="password" autocomplete="new-password" placeholder="留空则保持现有密钥" /></label>
-      <label class="field-label">Endpoint<input v-model="minutesEndpoint" type="url" autocomplete="off" /></label>
-      <label class="field-label">模型<input v-model="minutesModel" autocomplete="off" /></label>
-      <div class="provider-actions"><button class="action-button is-primary" :disabled="saving !== null" @click="saveMinutes">{{ saving === 'minutes' ? '保存中…' : '保存总结配置' }}</button><button class="action-button" :disabled="saving !== null" @click="clearProvider('minutes')">清除管理后台覆盖</button></div>
-      <p class="settings-sub">配置保存后，后续会议总结请求使用最新设置。</p>
+      <p class="settings-sub">Endpoint：{{ minutesEndpoint || '未设置' }} · 模型：{{ minutesModel || '未设置' }} · {{ settings?.minutes.secretConfigured ? 'API Key 已配置' : 'API Key 未配置' }}</p>
+      <p class="settings-sub">配置请在下方“会议纪要服务方案”卡片统一编辑和保存。</p>
+      <div class="provider-actions"><button class="action-button" :disabled="saving !== null" @click="clearProvider('minutes')">清除管理后台覆盖</button></div>
     </section>
     <section class="settings-card provider-card service-plan-card">
       <div class="settings-head">
         <h2 class="settings-title">会议纪要服务方案</h2>
         <p class="settings-sub">{{ loading ? '正在读取配置…' : `配置来源：${settings?.servicePlan?.source === 'admin' ? '管理后台覆盖' : 'Compose 默认'} · ${servicePlan === 'BAILIAN' ? '阿里百炼' : '会管服务'}（当前）` }}</p>
       </div>
-      <p class="settings-sub">每场会议只使用一种服务方案。切换后应用于新建会议；有任意进行中的视频会议时不可更改。</p>
+      <p class="settings-sub">所有会议共用一套 AI 配置。检测到任意进行中的视频会议时，禁止保存或清除任何 AI 配置。</p>
 
       <div class="service-plan-option" :class="{ 'is-selected': servicePlan === 'BAILIAN' }">
         <label class="plan-choice">
           <input v-model="servicePlan" type="radio" name="meeting-service-plan" value="BAILIAN" :disabled="saving !== null" />
-          <span><strong>阿里百炼</strong><small>复用上方阿里百炼 ASR 与千问会议总结配置，支持会中总结和最终纪要。</small></span>
+          <span><strong>阿里百炼</strong><small>统一配置 ASR 与千问会议总结，支持会中总结和最终纪要。</small></span>
           <UBadge v-if="servicePlan === 'BAILIAN'" color="primary" variant="subtle">当前方案</UBadge>
         </label>
         <div v-if="servicePlan === 'BAILIAN'" class="service-plan-fields">
-          <p class="settings-sub">语音识别：{{ settings?.asr.secretConfigured ? 'API Key 已配置' : 'API Key 未配置' }} · {{ asrWorkspace || '未设置 Workspace ID' }} · {{ asrModel || '未设置模型' }}</p>
-          <p class="settings-sub">总结与纪要：{{ settings?.minutes.secretConfigured ? 'API Key 已配置' : 'API Key 未配置' }} · {{ minutesEndpoint || '未设置 Endpoint' }} · {{ minutesModel || '未设置模型' }}</p>
-          <p class="settings-sub">百炼凭据在上方原有配置卡中管理；此处不会回显密钥。</p>
+          <label class="field-label">ASR API Key <span v-if="settings?.asr.secretConfigured" class="configured">已配置（仅写入，不回显）</span><input v-model="asrKey" type="password" autocomplete="new-password" placeholder="留空则保持现有密钥" :disabled="saving !== null" /></label>
+          <label class="field-label">北京 Workspace ID<input v-model="asrWorkspace" autocomplete="off" :disabled="saving !== null" /></label>
+          <label class="field-label">ASR 模型<input v-model="asrModel" autocomplete="off" :disabled="saving !== null" /></label>
+          <label class="field-label">总结 API Key <span v-if="settings?.minutes.secretConfigured" class="configured">已配置（仅写入，不回显）</span><input v-model="minutesKey" type="password" autocomplete="new-password" placeholder="留空则保持现有密钥" :disabled="saving !== null" /></label>
+          <label class="field-label">总结 Endpoint<input v-model="minutesEndpoint" type="url" autocomplete="off" :disabled="saving !== null" /></label>
+          <label class="field-label">总结模型<input v-model="minutesModel" autocomplete="off" :disabled="saving !== null" /></label>
         </div>
       </div>
 
@@ -201,7 +189,7 @@ onMounted(loadSettings)
       </div>
 
       <div class="provider-actions">
-        <button class="action-button is-primary" :disabled="saving !== null || loading" @click="saveServicePlan">{{ saving === 'service-plan' ? '保存中…' : '保存方案' }}</button>
+        <button class="action-button is-primary" :disabled="saving !== null || loading" @click="saveUnifiedSettings">{{ saving === 'unified' ? '保存中…' : '保存方案' }}</button>
       </div>
     </section>
   </div>

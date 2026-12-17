@@ -40,7 +40,12 @@ test('unified settings contract is represented by one service-plan form and save
   assert.match(card, /minutesKey/)
   assert.match(card, /saveUnifiedSettings/)
   assert.doesNotMatch(card, /directToken/i)
-  assert.doesNotMatch(view.split('<section class="settings-card provider-card">')[1]?.split('</section>')[0] ?? '', /saveAsr|clearProvider/)
+  const asrCard = view.split('<section class="settings-card provider-card">')[1]?.split('</section>')[0] ?? ''
+  assert.doesNotMatch(asrCard, /saveAsr/)
+  assert.match(asrCard, /clearProvider\('asr'\)/)
+  const minutesCard = view.split('<section class="settings-card provider-card">')[2]?.split('</section>')[0] ?? ''
+  assert.doesNotMatch(minutesCard, /saveMinutes/)
+  assert.match(minutesCard, /clearProvider\('minutes'\)/)
 })
 
 test('settings view handles running-meeting conflicts without claiming the save succeeded', () => {
