@@ -7,7 +7,7 @@ const current = ref<ThemeMode>(getCurrentTheme())
 const stopSync = onThemeChange(theme => { current.value = theme })
 const settings = ref<AdminAiSettings | null>(null)
 const loading = ref(false)
-const saving = ref<'unified' | 'asr' | 'minutes' | 'service-plan' | null>(null)
+const saving = ref(false)
 const error = ref('')
 const notice = ref('')
 const asrKey = ref('')
@@ -52,17 +52,6 @@ async function loadSettings(): Promise<void> {
   finally { loading.value = false }
 }
 
-async function clearProvider(provider: 'asr' | 'minutes'): Promise<void> {
-  saving.value = provider; error.value = ''; notice.value = ''
-  try {
-    if (provider === 'asr') await adminAiSettingsApi.clearAsr()
-    else await adminAiSettingsApi.clearMinutes()
-    notice.value = '管理后台覆盖已清除，后续请求恢复使用 Compose 配置。'
-    await loadSettings()
-  } catch (cause) { error.value = cause instanceof Error ? cause.message : '清除配置失败' }
-  finally { saving.value = null }
-}
-
 function isRunningMeetingConflict(cause: unknown): boolean {
   return cause instanceof Error && /409|进行中|running/i.test(cause.message)
 }
@@ -75,7 +64,7 @@ async function saveUnifiedSettings(): Promise<void> {
     error.value = '会管方案需要填写 ASR、会中总结和会议纪要三个服务地址'
     return
   }
-  saving.value = 'unified'; error.value = ''; notice.value = ''
+  saving.value = true; error.value = ''; notice.value = ''
   try {
     await adminAiSettingsApi.saveUnified({
       plan: servicePlan.value,
@@ -96,7 +85,7 @@ async function saveUnifiedSettings(): Promise<void> {
     error.value = isRunningMeetingConflict(cause)
       ? '当前有进行中的视频会议，暂时不能修改或清除服务方案。请在所有会议结束后重试。'
       : cause instanceof Error ? cause.message : '保存服务方案失败'
-  } finally { saving.value = null }
+  } finally { saving.value = false }
 }
 
 onMounted(loadSettings)
@@ -139,18 +128,6 @@ onMounted(loadSettings)
     </section>
     <div v-if="error" role="alert" class="settings-message is-error">{{ error }}</div>
     <div v-if="notice" role="status" class="settings-message">{{ notice }}</div>
-    <section class="settings-card provider-card">
-      <div class="settings-head"><h2 class="settings-title">阿里百炼实时语音识别</h2><p class="settings-sub">{{ loading ? '正在读取配置…' : `配置来源：${settings?.asr.source === 'admin' ? '管理后台覆盖' : 'Compose 默认'} · ${settings?.asr.enabled ? '已启用' : '已禁用'}` }}</p></div>
-      <p class="settings-sub">Workspace ID：{{ asrWorkspace || '未设置' }} · 模型：{{ asrModel || '未设置' }} · {{ settings?.asr.secretConfigured ? 'API Key 已配置' : 'API Key 未配置' }}</p>
-      <p class="settings-sub">配置请在下方“会议纪要服务方案”卡片统一编辑和保存；进行中的转录会话不受后续配置影响。</p>
-      <div class="provider-actions"><button class="action-button" :disabled="saving !== null" @click="clearProvider('asr')">清除管理后台覆盖</button></div>
-    </section>
-    <section class="settings-card provider-card">
-      <div class="settings-head"><h2 class="settings-title">千问会议总结</h2><p class="settings-sub">{{ loading ? '正在读取配置…' : `配置来源：${settings?.minutes.source === 'admin' ? '管理后台覆盖' : 'Compose 默认'} · ${settings?.minutes.enabled ? '已启用' : '已禁用'}` }}</p></div>
-      <p class="settings-sub">Endpoint：{{ minutesEndpoint || '未设置' }} · 模型：{{ minutesModel || '未设置' }} · {{ settings?.minutes.secretConfigured ? 'API Key 已配置' : 'API Key 未配置' }}</p>
-      <p class="settings-sub">配置请在下方“会议纪要服务方案”卡片统一编辑和保存。</p>
-      <div class="provider-actions"><button class="action-button" :disabled="saving !== null" @click="clearProvider('minutes')">清除管理后台覆盖</button></div>
-    </section>
     <section class="settings-card provider-card service-plan-card">
       <div class="settings-head">
         <h2 class="settings-title">会议纪要服务方案</h2>
@@ -160,36 +137,36 @@ onMounted(loadSettings)
 
       <div class="service-plan-option" :class="{ 'is-selected': servicePlan === 'BAILIAN' }">
         <label class="plan-choice">
-          <input v-model="servicePlan" type="radio" name="meeting-service-plan" value="BAILIAN" :disabled="saving !== null" />
+          <input v-model="servicePlan" type="radio" name="meeting-service-plan" value="BAILIAN" :disabled="saving" />
           <span><strong>阿里百炼</strong><small>统一配置 ASR 与千问会议总结，支持会中总结和最终纪要。</small></span>
           <UBadge v-if="servicePlan === 'BAILIAN'" color="primary" variant="subtle">当前方案</UBadge>
         </label>
         <div v-if="servicePlan === 'BAILIAN'" class="service-plan-fields">
-          <label class="field-label">ASR API Key <span v-if="settings?.asr.secretConfigured" class="configured">已配置（仅写入，不回显）</span><input v-model="asrKey" type="password" autocomplete="new-password" placeholder="留空则保持现有密钥" :disabled="saving !== null" /></label>
-          <label class="field-label">北京 Workspace ID<input v-model="asrWorkspace" autocomplete="off" :disabled="saving !== null" /></label>
-          <label class="field-label">ASR 模型<input v-model="asrModel" autocomplete="off" :disabled="saving !== null" /></label>
-          <label class="field-label">总结 API Key <span v-if="settings?.minutes.secretConfigured" class="configured">已配置（仅写入，不回显）</span><input v-model="minutesKey" type="password" autocomplete="new-password" placeholder="留空则保持现有密钥" :disabled="saving !== null" /></label>
-          <label class="field-label">总结 Endpoint<input v-model="minutesEndpoint" type="url" autocomplete="off" :disabled="saving !== null" /></label>
-          <label class="field-label">总结模型<input v-model="minutesModel" autocomplete="off" :disabled="saving !== null" /></label>
+          <label class="field-label">ASR API Key <span v-if="settings?.asr.secretConfigured" class="configured">已配置（仅写入，不回显）</span><input v-model="asrKey" type="password" autocomplete="new-password" placeholder="留空则保持现有密钥" :disabled="saving" /></label>
+          <label class="field-label">北京 Workspace ID<input v-model="asrWorkspace" autocomplete="off" :disabled="saving" /></label>
+          <label class="field-label">ASR 模型<input v-model="asrModel" autocomplete="off" :disabled="saving" /></label>
+          <label class="field-label">总结 API Key <span v-if="settings?.minutes.secretConfigured" class="configured">已配置（仅写入，不回显）</span><input v-model="minutesKey" type="password" autocomplete="new-password" placeholder="留空则保持现有密钥" :disabled="saving" /></label>
+          <label class="field-label">总结 Endpoint<input v-model="minutesEndpoint" type="url" autocomplete="off" :disabled="saving" /></label>
+          <label class="field-label">总结模型<input v-model="minutesModel" autocomplete="off" :disabled="saving" /></label>
         </div>
       </div>
 
       <div class="service-plan-option" :class="{ 'is-selected': servicePlan === 'MEETING_MANAGEMENT' }">
         <label class="plan-choice">
-          <input v-model="servicePlan" type="radio" name="meeting-service-plan" value="MEETING_MANAGEMENT" :disabled="saving !== null" />
+          <input v-model="servicePlan" type="radio" name="meeting-service-plan" value="MEETING_MANAGEMENT" :disabled="saving" />
           <span><strong>会管服务</strong><small>配置 ASR WebSocket、会中总结和最终纪要接口地址。</small></span>
           <UBadge v-if="servicePlan === 'MEETING_MANAGEMENT'" color="primary" variant="subtle">当前方案</UBadge>
         </label>
         <div v-if="servicePlan === 'MEETING_MANAGEMENT'" class="service-plan-fields">
-          <label class="field-label">ASR WebSocket URL<input v-model="serviceAsrUrl" type="url" autocomplete="off" placeholder="wss://…/v1/asr/stream/direct" :disabled="saving !== null" /></label>
-          <label class="field-label">会中总结 URL<input v-model="serviceSummaryUrl" type="url" autocomplete="off" placeholder="https://…/v1/ai/summary" :disabled="saving !== null" /></label>
-          <label class="field-label">会议纪要 URL<input v-model="serviceMinutesUrl" type="url" autocomplete="off" placeholder="https://…/v1/ai/minutes" :disabled="saving !== null" /></label>
+          <label class="field-label">ASR WebSocket URL<input v-model="serviceAsrUrl" type="url" autocomplete="off" placeholder="wss://…/v1/asr/stream/direct" :disabled="saving" /></label>
+          <label class="field-label">会中总结 URL<input v-model="serviceSummaryUrl" type="url" autocomplete="off" placeholder="https://…/v1/ai/summary" :disabled="saving" /></label>
+          <label class="field-label">会议纪要 URL<input v-model="serviceMinutesUrl" type="url" autocomplete="off" placeholder="https://…/v1/ai/minutes" :disabled="saving" /></label>
           <p class="settings-sub">连接凭据由 Jigasi 部署配置管理，此处不读取或保存会管 Token。</p>
         </div>
       </div>
 
       <div class="provider-actions">
-        <button class="action-button is-primary" :disabled="saving !== null || loading" @click="saveUnifiedSettings">{{ saving === 'unified' ? '保存中…' : '保存方案' }}</button>
+        <button class="action-button is-primary" :disabled="saving || loading" @click="saveUnifiedSettings">{{ saving ? '保存中…' : '保存方案' }}</button>
       </div>
     </section>
   </div>

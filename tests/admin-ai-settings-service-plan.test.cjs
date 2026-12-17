@@ -31,6 +31,15 @@ test('service plan card offers save plan and no clear-override action', () => {
   assert.doesNotMatch(card, /@click="clearServicePlan"/)
 })
 
+test('legacy provider status cards and their clear actions are absent', () => {
+  assert.doesNotMatch(view, /<h2[^>]*>阿里百炼实时语音识别<\/h2>/)
+  assert.doesNotMatch(view, /<h2[^>]*>千问会议总结<\/h2>/)
+  const providerCards = view.split('<section class="settings-card provider-card">').slice(1)
+  assert.equal(providerCards.length, 0, 'only the unified service-plan card should remain')
+  assert.doesNotMatch(view, /clearProvider/)
+  assert.doesNotMatch(view, /清除管理后台覆盖/)
+})
+
 test('unified settings contract is represented by one service-plan form and save operation', () => {
   const card = view.split('<section class="settings-card provider-card service-plan-card">')[1]?.split('</section>')[0]
   assert.ok(card, 'service plan card should exist')
@@ -40,12 +49,6 @@ test('unified settings contract is represented by one service-plan form and save
   assert.match(card, /minutesKey/)
   assert.match(card, /saveUnifiedSettings/)
   assert.doesNotMatch(card, /directToken/i)
-  const asrCard = view.split('<section class="settings-card provider-card">')[1]?.split('</section>')[0] ?? ''
-  assert.doesNotMatch(asrCard, /saveAsr/)
-  assert.match(asrCard, /clearProvider\('asr'\)/)
-  const minutesCard = view.split('<section class="settings-card provider-card">')[2]?.split('</section>')[0] ?? ''
-  assert.doesNotMatch(minutesCard, /saveMinutes/)
-  assert.match(minutesCard, /clearProvider\('minutes'\)/)
 })
 
 test('settings view handles running-meeting conflicts without claiming the save succeeded', () => {
