@@ -43,5 +43,4 @@ export const adminAiSettingsApi = {
   saveMinutes(value: MinutesSettingsUpdate): Promise<void> { return put<void, MinutesSettingsUpdate>(`${BASE}/minutes`, value) },
   clearMinutes(): Promise<void> { return del<void>(`${BASE}/minutes`) },
   saveServicePlan(value: ServicePlanSettingsUpdate): Promise<void> { return put<void, ServicePlanSettingsUpdate>(`${BASE}/service-plan`, value) },
-  clearServicePlan(): Promise<void> { return del<void>(`${BASE}/service-plan`) },
 }

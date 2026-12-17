@@ -110,19 +110,6 @@ async function saveServicePlan(): Promise<void> {
   } finally { saving.value = null }
 }
 
-async function clearServicePlan(): Promise<void> {
-  saving.value = 'service-plan'; error.value = ''; notice.value = ''
-  try {
-    await adminAiSettingsApi.clearServicePlan()
-    notice.value = '服务方案管理覆盖已清除，后续使用 Compose 默认配置。'
-    await loadSettings()
-  } catch (cause) {
-    error.value = isRunningMeetingConflict(cause)
-      ? '当前有进行中的视频会议，暂时不能修改或清除服务方案。请在所有会议结束后重试。'
-      : cause instanceof Error ? cause.message : '清除服务方案失败'
-  } finally { saving.value = null }
-}
-
 onMounted(loadSettings)
 </script>
 
@@ -214,8 +201,7 @@ onMounted(loadSettings)
       </div>
 
       <div class="provider-actions">
-        <button class="action-button is-primary" :disabled="saving !== null || loading" @click="saveServicePlan">{{ saving === 'service-plan' ? '保存中…' : '保存服务方案' }}</button>
-        <button class="action-button" :disabled="saving !== null || loading" @click="clearServicePlan">清除管理后台覆盖</button>
+        <button class="action-button is-primary" :disabled="saving !== null || loading" @click="saveServicePlan">{{ saving === 'service-plan' ? '保存中…' : '保存方案' }}</button>
       </div>
     </section>
   </div>
