@@ -32,11 +32,12 @@ test('minutes panel is gated by current moderator and disappears on demotion', (
   assert.match(stage, /watch\(minutesControlsVisible, \(visible\) => \{[\s\S]*?if \(!visible\) void closeMinutesPanel\(\)/)
 })
 
-test('minutes panel exposes refresh, scoped font sizing, transcript status and broadcast disclosure', () => {
-  for (const text of ['刷新纪要', '纪要字号', '转写内容仅供本场主持人查看', '会议期间仅向当前主持人展示', '已向全体参会者广播云纪要与转写启用通知']) {
+test('minutes panel exposes refresh, scoped font sizing and transcript status without the broadcast footer notice', () => {
+  for (const text of ['刷新纪要', '纪要字号', '转写内容仅供本场主持人查看', '会议期间仅向当前主持人展示']) {
     assert.ok(stage.includes(text), `expected panel text: ${text}`)
   }
   assert.ok(!stage.includes('我已向全体参会者说明'))
+  assert.ok(!stage.includes('已向全体参会者广播云纪要与转写启用通知'))
 })
 
 test('minutes panel shows service summary state and pause/resume actions', () => {

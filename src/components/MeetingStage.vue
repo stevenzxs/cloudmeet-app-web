@@ -37,6 +37,7 @@ import {
 import { fetchHostToken } from '../api/hostTokenApi'
 import { getUser, onDesktopUser } from '../stores/user'
 import { getCurrentTheme, onThemeChange } from '../utils/theme'
+import { isNearScrollBottom } from '../utils/minutesAutoScroll'
 import type { JitsiMeetExternalAPI } from '../types/jitsi'
 import type { ThemeMode } from '../utils/theme'
 
@@ -419,6 +420,8 @@ const participantMeetingBanners = ref<Record<string, MeetingBannerState>>({})
 const bannerPanelOpen = ref(false)
 const minutesPanelOpen = ref(false)
 const minutesSegments = ref<{ timestamp: string; text: string; speakerId: string | null }[]>([])
+const minutesTranscriptEl = ref<HTMLOListElement | null>(null)
+const minutesFollowBottom = ref(true)
 const minutesSummaryText = ref('')
 const minutesSummaryTodos = ref<string[]>([])
 const minutesLoading = ref(false)
@@ -554,6 +557,10 @@ watch(minutesControlsVisible, (visible) => {
   if (!visible) void closeMinutesPanel()
 })
 
+watch(minutesFontSize, () => {
+  void scrollMinutesTranscriptToBottom()
+})
+
 function parseMinutesSummary(content: string): { summary: string; todos: string[] } {
   if (!content) return { summary: '', todos: [] }
   try {
@@ -580,6 +587,19 @@ function parseMinutesSummary(content: string): { summary: string; todos: string[
     // Plain-text summaries from older providers are rendered as-is.
   }
   return { summary: content, todos: [] }
+}
+
+function onMinutesTranscriptScroll(): void {
+  const el = minutesTranscriptEl.value
+  if (!el) return
+  minutesFollowBottom.value = isNearScrollBottom(el)
+}
+
+async function scrollMinutesTranscriptToBottom(force = false): Promise<void> {
+  if (!force && !minutesFollowBottom.value) return
+  await nextTick()
+  const el = minutesTranscriptEl.value
+  if (el) el.scrollTop = el.scrollHeight
 }
 
 function stopMinutesAutoRefresh(): void {
@@ -634,6 +654,7 @@ async function refreshMinutes(silent = false): Promise<void> {
     if (generation !== minutesRequestGeneration || !minutesControlsVisible.value) return
     const parsedSummary = parseMinutesSummary(minutes.content)
     minutesSegments.value = page
+    void scrollMinutesTranscriptToBottom()
     minutesSummaryText.value = parsedSummary.summary
     minutesSummaryTodos.value = parsedSummary.todos
     minutesDisclosureRecorded.value = minutes.disclosedAt != null
@@ -694,6 +715,8 @@ async function openMinutesPanel(): Promise<void> {
       api.executeCommand('sendChatMessage', '会议纪要与转写已启用。转写内容仅供本场主持人查看，文本保留 7 天；语音转写与纪要总结将由阿里云百炼处理。')
     }
     minutesPanelOpen.value = true
+    minutesFollowBottom.value = true
+    void scrollMinutesTranscriptToBottom(true)
     startMinutesAutoRefresh()
     void refreshMinutes()
     await startMinutesTranscription(api, generation)
@@ -4519,16 +4542,13 @@ onBeforeUnmount(() => {
           <li v-for="(todo, index) in minutesSummaryTodos" :key="`${index}-${todo}`">{{ todo }}</li>
         </ul>
       </section>
-      <ol v-if="minutesSegments.length" class="meeting-minutes-panel__transcript" :style="{ '--minutes-font-size': `${minutesFontSize}px` }" aria-label="转写内容">
+      <ol v-if="minutesSegments.length" ref="minutesTranscriptEl" class="meeting-minutes-panel__transcript" :style="{ '--minutes-font-size': `${minutesFontSize}px` }" aria-label="转写内容" @scroll.passive="onMinutesTranscriptScroll">
         <li v-for="(segment, index) in minutesSegments" :key="`${segment.timestamp}-${index}`">
           <time>{{ new Date(segment.timestamp).toLocaleTimeString() }}</time>
           <span v-if="segment.speakerId" class="meeting-minutes-panel__speaker">{{ segment.speakerId }}</span>
           <span>{{ segment.text }}</span>
         </li>
       </ol>
-      <div class="meeting-minutes-panel__notice" role="status" aria-label="参会者告知">
-        <p>已向全体参会者广播云纪要与转写启用通知；转写内容仅供本场主持人查看并保留 7 天。</p>
-      </div>
       <footer class="meeting-minutes-panel__footer">
         <span>{{ minutesSummaryEnabled ? '纪要总结已开启' : '纪要总结已暂停' }}</span>
         <button type="button" :disabled="minutesSummaryBusy" :title="minutesSummaryEnabled ? '暂停纪要总结；不影响语音转写' : '继续纪要总结；不影响语音转写'" @click="toggleMinutesSummary">
