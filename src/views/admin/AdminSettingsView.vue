@@ -52,10 +52,6 @@ async function loadSettings(): Promise<void> {
   finally { loading.value = false }
 }
 
-function isRunningMeetingConflict(cause: unknown): boolean {
-  return cause instanceof Error && /409|进行中|running/i.test(cause.message)
-}
-
 async function saveUnifiedSettings(): Promise<void> {
   if (!asrWorkspace.value.trim() || !asrModel.value.trim()) { error.value = 'Workspace ID 和语音识别模型不能为空'; return }
   if (!minutesEndpoint.value.trim() || !minutesModel.value.trim()) { error.value = '总结 Endpoint 和模型不能为空'; return }
@@ -82,9 +78,7 @@ async function saveUnifiedSettings(): Promise<void> {
     notice.value = 'AI 配置与会议纪要服务方案已统一保存。'
     await loadSettings()
   } catch (cause) {
-    error.value = isRunningMeetingConflict(cause)
-      ? '当前有进行中的视频会议，暂时不能修改或清除服务方案。请在所有会议结束后重试。'
-      : cause instanceof Error ? cause.message : '保存服务方案失败'
+    error.value = cause instanceof Error ? cause.message : '保存服务方案失败'
   } finally { saving.value = false }
 }
 
@@ -133,7 +127,7 @@ onMounted(loadSettings)
         <h2 class="settings-title">会议纪要服务方案</h2>
         <p class="settings-sub">{{ loading ? '正在读取配置…' : `配置来源：${settings?.servicePlan?.source === 'admin' ? '管理后台覆盖' : 'Compose 默认'} · ${servicePlan === 'BAILIAN' ? '阿里百炼' : '会管服务'}（当前）` }}</p>
       </div>
-      <p class="settings-sub">所有会议共用一套 AI 配置。检测到任意进行中的视频会议时，禁止保存或清除任何 AI 配置。</p>
+      <p class="settings-sub">所有会议共用一套 AI 配置。</p>
 
       <div class="service-plan-option" :class="{ 'is-selected': servicePlan === 'BAILIAN' }">
         <label class="plan-choice">

@@ -51,8 +51,9 @@ test('unified settings contract is represented by one service-plan form and save
   assert.doesNotMatch(card, /directToken/i)
 })
 
-test('settings view handles running-meeting conflicts without claiming the save succeeded', () => {
-  assert.match(view, /409/)
-  assert.match(view, /进行中/)
+test('settings view surfaces save errors without blocking on running meetings', () => {
+  assert.match(view, /error\.value = cause instanceof Error \? cause\.message : '保存服务方案失败'/)
+  assert.doesNotMatch(view, /isRunningMeetingConflict/)
+  assert.doesNotMatch(view, /暂时不能修改或清除服务方案/)
   assert.match(view, /servicePlan/)
 })
