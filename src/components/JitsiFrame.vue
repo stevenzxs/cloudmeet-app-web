@@ -210,6 +210,15 @@ function buildJitsiConfigOverwrite(): JitsiConfigOverwrite {
     disableInviteFunctions: true,
     toolbarButtons: [],
     disabledNotifications: [...disabledDeviceNotifications],
+    // Jitsi only ships English/French voice prompts for recording/transcription; keep other meeting sounds.
+    disabledSounds: [
+      'RECORDING_ON_SOUND',
+      'RECORDING_OFF_SOUND',
+      'TRANSCRIPTION_ON_SOUND',
+      'TRANSCRIPTION_OFF_SOUND',
+      'RECORDING_AND_TRANSCRIPTION_ON_SOUND',
+      'RECORDING_AND_TRANSCRIPTION_OFF_SOUND',
+    ],
     customTheme: buildJitsiCustomTheme(props.theme),
     welcomePage: {
       disabled: true,
@@ -311,7 +320,23 @@ function ensureHostPassword(): void {
  * custom.css 位于 iframe 内部，无法读取父页面的 data-theme；同源部署时直接设置根节点，
  * 跨域部署则通过 iframe 的 color-scheme 驱动 CSS light-dark() 变量取色。
  */
+/** Hide Jitsi's redundant untranslated transcription-started toast; error alerts remain visible. */
+function syncJitsiUiOverrides(): void {
+  const frame = api?.getIFrame() ?? container.value?.querySelector('iframe')
+  try {
+    const doc = frame?.contentDocument
+    if (!doc?.head || doc.getElementById('cloudmeet-jitsi-ui-overrides')) return
+    const style = doc.createElement('style')
+    style.id = 'cloudmeet-jitsi-ui-overrides'
+    style.textContent = '[data-testid="dialog.recording"][role="status"] { display: none !important; }'
+    doc.head.appendChild(style)
+  } catch {
+    // Cross-origin Jitsi iframe cannot be styled from the parent document.
+  }
+}
+
 function syncIframeTheme(): void {
+  syncJitsiUiOverrides()
   if (themeSyncTimer !== undefined) {
     window.clearTimeout(themeSyncTimer)
     themeSyncTimer = undefined
@@ -616,6 +641,7 @@ async function init(): Promise<void> {
   addAndroidWebViewDiagnostics(api)
   // iframe 创建后立即尝试同步；若页面尚未完成加载，load 监听会再次执行。
   syncIframeTheme()
+  syncJitsiUiOverrides()
   syncAndroidIframeLayout()
   window.addEventListener('message', handleShellToolbarMessage)
   window.setTimeout(syncAndroidIframeLayout, 800)
