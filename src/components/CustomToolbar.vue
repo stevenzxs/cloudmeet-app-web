@@ -22,6 +22,8 @@ const props = defineProps<{
   tilePollingEnabled?: boolean
   /** 主持人云纪要入口；父组件传入的值必须来自当前 Jitsi moderator 状态。 */
   minutesVisible?: boolean
+  /** 云纪要面板当前是否展开，用于工具栏按钮高亮。 */
+  minutesOpen?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -1233,9 +1235,11 @@ onBeforeUnmount(() => {
     <button
       v-if="!androidEmbed && minutesVisible"
       class="toolbar-btn"
+      :class="{ 'toolbar-btn--on': minutesOpen }"
       type="button"
-      title="云纪要"
-      aria-label="打开云纪要"
+      :title="minutesOpen ? '关闭云纪要' : '打开云纪要'"
+      :aria-label="minutesOpen ? '关闭云纪要' : '打开云纪要'"
+      :aria-pressed="minutesOpen"
       @click="emit('minutes-panel-toggle')"
     >
       <svg class="toolbar-btn__icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h8l4 4v14H7z"/><path d="M15 3v5h5M10 12h6M10 16h6"/></svg>

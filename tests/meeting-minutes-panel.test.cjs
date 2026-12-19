@@ -7,6 +7,16 @@ const root = join(__dirname, '..')
 const toolbar = readFileSync(join(root, 'src/components/CustomToolbar.vue'), 'utf8')
 const stage = readFileSync(join(root, 'src/components/MeetingStage.vue'), 'utf8')
 
+test('minutes toolbar button highlights while panel is open and panel opens immediately without busy gate', () => {
+  assert.ok(stage.includes(':minutes-open="minutesPanelOpen && minutesControlsVisible"'))
+  assert.ok(toolbar.includes('minutesOpen?: boolean'))
+  assert.ok(toolbar.includes(":class=\"{ 'toolbar-btn--on': minutesOpen }\""))
+  assert.ok(toolbar.includes(":aria-pressed=\"minutesOpen\""))
+  const openFn = stage.slice(stage.indexOf('async function openMinutesPanel()'), stage.indexOf('async function startMinutesTranscription'))
+  assert.ok(!openFn.split('\n')[1].includes('minutesSummaryBusy.value'), 'open must not be blocked by previous close busy state')
+  assert.ok(openFn.indexOf('minutesPanelOpen.value = true') < openFn.indexOf('await recordMeetingDisclosure'), 'panel opens immediately before async disclosure')
+})
+
 test('minutes toolbar entry is adjacent to polling and emits a dedicated event', () => {
   const template = toolbar.slice(toolbar.indexOf('<template>'))
   const polling = template.indexOf('v-if="!androidEmbed && tilePollingVisible"')

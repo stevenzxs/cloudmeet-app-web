@@ -734,28 +734,31 @@ async function toggleMinutesSummary(): Promise<void> {
 }
 
 async function openMinutesPanel(): Promise<void> {
-  if (!minutesControlsVisible.value || !hostKey.value || minutesPanelOpen.value || minutesSummaryBusy.value) return
+  if (!minutesControlsVisible.value || !hostKey.value || minutesPanelOpen.value) return
   const api = jitsiApi.value
   if (!api || status.value !== 'joined' || !getJoinedModeratorConference(api)) {
     minutesError.value = '会议连接或主持人权限已变化，请重试'
     return
   }
+  // 面板立即展开并高亮工具栏；披露、转写启动在后台按代次执行，避免快速切换被 busy 吞掉点击。
   const generation = ++minutesPanelTransitionGeneration
-  minutesSummaryBusy.value = true
+  minutesPanelOpen.value = true
+  minutesFollowBottom.value = true
   minutesError.value = ''
+  void scrollMinutesTranscriptToBottom(true)
+  startMinutesAutoRefresh()
+  void refreshMinutes()
+  minutesSummaryBusy.value = true
   try {
     if (!minutesDisclosureRecorded.value) {
       await recordMeetingDisclosure(props.roomName, hostKey.value)
+      if (generation !== minutesPanelTransitionGeneration || !minutesPanelOpen.value) return
       minutesDisclosureRecorded.value = true
       api.executeCommand('sendChatMessage', '会议纪要与转写已启用。转写内容仅供本场主持人查看，文本保留 7 天；语音转写与纪要总结将由阿里云百炼处理。')
     }
-    minutesPanelOpen.value = true
-    minutesFollowBottom.value = true
-    void scrollMinutesTranscriptToBottom(true)
-    startMinutesAutoRefresh()
-    void refreshMinutes()
     await startMinutesTranscription(api, generation)
   } catch (error) {
+    if (generation !== minutesPanelTransitionGeneration || !minutesPanelOpen.value) return
     minutesError.value = '开启云纪要失败，请重试'
     await refreshMinutes()
   } finally {
@@ -4543,6 +4546,7 @@ onBeforeUnmount(() => {
         :tile-polling-available="tilePollingControlAvailable"
         :tile-polling-enabled="tilePollingEnabled"
         :minutes-visible="minutesControlsVisible"
+        :minutes-open="minutesPanelOpen && minutesControlsVisible"
         @invite="inviteFromToolbar"
         @hangup="onHangupFromToolbar"
         @end-for-all="onEndForAll"
