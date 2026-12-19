@@ -4561,7 +4561,6 @@ onBeforeUnmount(() => {
       <header class="meeting-minutes-panel__header">
         <div><h2>云纪要</h2><span class="meeting-minutes-panel__status">{{ minutesTranscriptionStatus === 'starting' ? '正在启动语音转写…' : minutesTranscriptionStatus === 'active' ? '语音转写已开启' : minutesTranscriptionStatus === 'error' ? '语音转写未确认' : minutesStatus }}</span></div>
         <div class="meeting-minutes-panel__tools">
-          <button type="button" title="刷新纪要" aria-label="刷新纪要" :disabled="minutesLoading" @click="refreshMinutes()">↻</button>
           <label title="纪要字号">字号
             <select v-model.number="minutesFontSize" aria-label="纪要字号">
               <option :value="13">小</option><option :value="15">中</option><option :value="18">大</option><option :value="22">特大</option>
