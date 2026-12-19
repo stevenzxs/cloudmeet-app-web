@@ -38,6 +38,13 @@ import { fetchHostToken } from '../api/hostTokenApi'
 import { getUser, onDesktopUser } from '../stores/user'
 import { getCurrentTheme, onThemeChange } from '../utils/theme'
 import { isNearScrollBottom } from '../utils/minutesAutoScroll'
+import {
+  LIVE_DRAFT_TTL_MS,
+  applyTranscriptionChunk,
+  pruneLiveDrafts,
+  unwrapTranscriptionChunk,
+  type LiveTranscriptDraft,
+} from '../utils/liveTranscriptDrafts'
 import type { JitsiMeetExternalAPI } from '../types/jitsi'
 import type { ThemeMode } from '../utils/theme'
 
@@ -458,6 +465,9 @@ const minutesDisclosureRecorded = ref(false)
 const minutesTranscriptionStatus = ref<'idle' | 'starting' | 'active' | 'error'>('idle')
 let minutesRequestGeneration = 0
 let minutesRefreshTimer: number | undefined
+const liveDrafts = ref<LiveTranscriptDraft[]>([])
+let liveDraftExpiryTimer: number | undefined
+let finalRefreshTimer: number | undefined
 const MINUTES_REFRESH_INTERVAL_MS = 5_000
 const TRANSCRIPTION_STATUS_TIMEOUT_MS = 15_000
 type TranscriptionStatus = 'ON' | 'OFF'
@@ -651,6 +661,48 @@ function startMinutesAutoRefresh(): void {
   }, MINUTES_REFRESH_INTERVAL_MS)
 }
 
+function clearLiveDraftTimers(): void {
+  if (liveDraftExpiryTimer !== undefined) {
+    window.clearTimeout(liveDraftExpiryTimer)
+    liveDraftExpiryTimer = undefined
+  }
+  if (finalRefreshTimer !== undefined) {
+    window.clearTimeout(finalRefreshTimer)
+    finalRefreshTimer = undefined
+  }
+  liveDrafts.value = []
+}
+
+function scheduleLiveDraftExpiry(): void {
+  if (liveDraftExpiryTimer !== undefined) window.clearTimeout(liveDraftExpiryTimer)
+  liveDraftExpiryTimer = window.setTimeout(() => {
+    liveDraftExpiryTimer = undefined
+    liveDrafts.value = pruneLiveDrafts(liveDrafts.value)
+    if (liveDrafts.value.length) scheduleLiveDraftExpiry()
+  }, LIVE_DRAFT_TTL_MS)
+}
+
+function scheduleFinalTranscriptRefresh(): void {
+  if (finalRefreshTimer !== undefined) window.clearTimeout(finalRefreshTimer)
+  finalRefreshTimer = window.setTimeout(() => {
+    finalRefreshTimer = undefined
+    if (minutesPanelOpen.value && minutesControlsVisible.value) void refreshMinutes(true)
+  }, 800)
+}
+
+function handleTranscriptionChunk(payload: unknown): void {
+  if (!minutesPanelOpen.value || !minutesControlsVisible.value) return
+  const chunk = unwrapTranscriptionChunk(payload)
+  if (!chunk) return
+  const result = applyTranscriptionChunk(liveDrafts.value, chunk)
+  liveDrafts.value = result.drafts
+  if (result.drafts.length) {
+    void scrollMinutesTranscriptToBottom()
+    scheduleLiveDraftExpiry()
+  }
+  if (result.finalized) scheduleFinalTranscriptRefresh()
+}
+
 function waitForTranscriptionStatus(api: JitsiMeetExternalAPI, expected: TranscriptionStatus): Promise<void> {
   return new Promise((resolve, reject) => {
     let settled = false
@@ -687,6 +739,7 @@ async function refreshMinutes(silent = false): Promise<void> {
     if (generation !== minutesRequestGeneration || !minutesControlsVisible.value) return
     const parsedSummary = parseMinutesSummary(minutes.content)
     minutesSegments.value = page
+    liveDrafts.value = pruneLiveDrafts(liveDrafts.value)
     void scrollMinutesTranscriptToBottom()
     minutesSummaryText.value = parsedSummary.summary
     minutesSummaryTodos.value = parsedSummary.todos
@@ -819,6 +872,7 @@ async function retryMinutesTranscription(): Promise<void> {
 }
 
 async function closeMinutesPanel(): Promise<void> {
+  clearLiveDraftTimers()
   stopMinutesAutoRefresh()
   const wasOpen = minutesPanelOpen.value
   minutesPanelOpen.value = false
@@ -1030,6 +1084,9 @@ const waitingText = computed(() => {
   if (hostKey.value && !tokenReady.value) return '正在验证主持人身份…'
   return '正在进入会议…'
 })
+
+// 与主持人令牌请求并行预加载 Jitsi external_api.js（loadExternalApi 内部缓存 Promise，不会重复请求）。
+if (!needsJoin.value) void loadExternalApi().catch(() => undefined)
 
 if (session?.hostKey) {
   void acquireHostToken().catch((error) => {
@@ -3099,6 +3156,8 @@ function setupMeetingApiListeners(api: JitsiMeetExternalAPI): void {
     // 轮询布局的槽位占位要跟随摄像头开关状态。
     if (activeMeetingLayout.value === 'polling') void refreshPollingSlots()
   })
+  on('transcriptionChunkReceived', handleTranscriptionChunk)
+  meetingApiListenerCleanups.push(clearLiveDraftTimers)
   on('participantRoleChanged', handleLocalRoleChanged)
   // 主持权转让后左槽要按真实角色换绑（handleLocalRoleChanged 只管本地权限）。
   on('participantRoleChanged', () => {
@@ -4576,7 +4635,7 @@ onBeforeUnmount(() => {
       <p v-if="minutesError" class="meeting-minutes-panel__message" role="alert">{{ minutesError }}</p>
       <button v-if="minutesTranscriptionStatus === 'error'" type="button" class="meeting-minutes-panel__retry" :disabled="minutesSummaryBusy" @click="retryMinutesTranscription">{{ minutesSummaryBusy ? '正在重试…' : '重试语音转写' }}</button>
       <div v-if="minutesLoading && !minutesSegments.length" class="meeting-minutes-panel__message" role="status">正在读取…</div>
-      <div v-else-if="!minutesSegments.length && !hasMinutesSummary" class="meeting-minutes-panel__message">{{ minutesStatus }}</div>
+      <div v-else-if="!minutesSegments.length && !hasMinutesSummary && !liveDrafts.length" class="meeting-minutes-panel__message">{{ minutesStatus }}</div>
       <div v-else ref="minutesTranscriptEl" class="meeting-minutes-panel__body" @scroll.passive="onMinutesTranscriptScroll">
         <ol v-if="summarizedSegments.length" class="meeting-minutes-panel__transcript" :style="{ '--minutes-font-size': `${minutesFontSize}px` }" aria-label="已总结转写内容">
           <li v-for="(segment, index) in summarizedSegments" :key="`${segment.timestamp}-${index}`">
@@ -4606,6 +4665,12 @@ onBeforeUnmount(() => {
             <time>{{ new Date(segment.timestamp).toLocaleTimeString() }}</time>
             <span v-if="segment.speakerName || segment.speakerId" class="meeting-minutes-panel__speaker">{{ segment.speakerName || segment.speakerId }}</span>
             <span>{{ segment.text }}</span>
+          </li>
+        </ol>
+        <ol v-if="liveDrafts.length" class="meeting-minutes-panel__transcript meeting-minutes-panel__live" :style="{ '--minutes-font-size': `${minutesFontSize}px` }" aria-label="正在识别" aria-live="polite">
+          <li v-for="draft in liveDrafts" :key="draft.id">
+            <span class="meeting-minutes-panel__speaker">{{ draft.speakerName || draft.speakerId || '识别中' }}</span>
+            <span>{{ draft.text }}<span class="meeting-minutes-panel__live-hint">识别中…</span></span>
           </li>
         </ol>
       </div>
@@ -4965,6 +5030,10 @@ onBeforeUnmount(() => {
 .meeting-minutes-panel__transcript li { display: flex; flex-wrap: wrap; gap: 5px 8px; padding: 9px 0; font-size: var(--minutes-font-size, 15px); line-height: 1.55; overflow-wrap: anywhere; border-bottom: 1px solid var(--line); }
 .meeting-minutes-panel__transcript time,
 .meeting-minutes-panel__speaker { color: var(--text-low); font-size: 11px; }
+.meeting-minutes-panel__live { color: var(--text-mid); }
+.meeting-minutes-panel__live li { border-bottom-style: dashed; }
+.meeting-minutes-panel__live-hint { margin-left: 6px; color: var(--text-low); font-size: 11px; animation: minutes-live-pulse 1.4s ease-in-out infinite; }
+@keyframes minutes-live-pulse { 50% { opacity: .35; } }
 .meeting-minutes-panel__footer { min-height: 44px; padding: 8px 14px; color: var(--text-low); font-size: 12px; border-top: 1px solid var(--line); }
 .meeting-minutes-panel__footer button:disabled { opacity: .55; cursor: not-allowed; }
 .meeting-minutes-panel__retry { align-self: center; margin: 0 16px 12px; padding: 7px 12px; color: var(--text-hi); background: var(--bg-2); border: 1px solid var(--line-strong); border-radius: 6px; }
