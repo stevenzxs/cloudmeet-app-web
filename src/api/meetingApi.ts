@@ -1,5 +1,5 @@
 import { addScheduled, getCreatorRecoveryKey, getMeetingCredentials, removeCreatorRecoveryKey, saveCreatorRecoveryKey, saveMeetingCredentials, removeScheduled, replaceScheduled, type ScheduledMeeting } from '../stores/meeting'
-import { del, get, post, put } from './request'
+import { buildApiUrl, del, get, head, post, put } from './request'
 
 type MeetingStatus = 'SCHEDULED' | 'RUNNING' | 'ENDED' | 'CANCELLED'
 
@@ -198,6 +198,7 @@ export interface MeetingTranscriptSegment {
   timestamp: string
   text: string
   speakerId: string | null
+  speakerName?: string | null
 }
 
 export interface MeetingMinutesState {
@@ -207,11 +208,49 @@ export interface MeetingMinutesState {
   updatedAt: string | null
   lastErrorCode: string | null
   disclosedAt: string | null
+  lastSegmentAt: string | null
 }
 
 export async function fetchMeetingMinutes(roomName: string, hostKey: string): Promise<MeetingMinutesState> {
   return get<MeetingMinutesState>(`/open/desktop/meetings/${roomName}/minutes`, undefined,
     { headers: { 'X-Host-Key': hostKey } })
+}
+
+/** 会后正式纪要原生下载地址（创建者/管理员凭登录会话即可下载）。 */
+export function getMeetingMinutesDownloadUrl(roomName: string): string {
+  return buildApiUrl(`/open/desktop/meetings/${roomName}/minutes/download`)
+}
+
+/** 下载前预检权限与纪要是否存在，便于在页面内给出明确错误提示。 */
+export async function checkMeetingMinutesDownload(roomName: string, hostKey?: string): Promise<void> {
+  try {
+    await head(`/open/desktop/meetings/${roomName}/minutes/download`, {
+      headers: hostKey ? { 'X-Host-Key': hostKey } : {},
+    })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : ''
+    if (message.includes('403')) throw new Error('仅会议创建者、主持人或平台管理员可下载该会议纪要')
+    if (message.includes('404') || message.includes('409')) throw new Error('纪要尚未生成')
+    throw error
+  }
+}
+
+/** 下载会后正式会议纪要（Markdown），仅持有效主持人密钥的创建者可下载。 */
+export async function downloadMeetingMinutes(roomName: string, hostKey: string): Promise<Blob> {
+  try {
+    const blob = await get<Blob>(`/open/desktop/meetings/${roomName}/minutes/download`, undefined,
+      { headers: { 'X-Host-Key': hostKey }, responseType: 'blob' })
+    if (blob.type.includes('application/json')) {
+      const body = JSON.parse(await blob.text()) as { message?: string; msg?: string }
+      throw new Error(body.message || body.msg || '纪要尚未生成')
+    }
+    return blob
+  } catch (error) {
+    const message = error instanceof Error ? error.message : ''
+    if (message.includes('403')) throw new Error('仅会议主持人可下载会议纪要')
+    if (message.includes('404') || message.includes('409')) throw new Error('纪要尚未生成')
+    throw error
+  }
 }
 
 export async function setMeetingSummaryEnabled(

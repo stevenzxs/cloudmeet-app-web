@@ -24,7 +24,7 @@ test('isNearScrollBottom detects bottom, threshold and non-overflowing lists', (
 
 test('minutes transcript list binds follow-scroll on refresh and panel open', () => {
   const stage = fs.readFileSync(path.join(__dirname, '../src/components/MeetingStage.vue'), 'utf8')
-  assert.match(stage, /<ol[^>]*ref="minutesTranscriptEl"[^>]*@scroll\.passive="onMinutesTranscriptScroll"/)
+  assert.match(stage, /<div[^>]*ref="minutesTranscriptEl"[^>]*@scroll\.passive="onMinutesTranscriptScroll"/)
   assert.match(stage, /function onMinutesTranscriptScroll\(\): void \{[\s\S]*?isNearScrollBottom\(el\)/)
   assert.match(stage, /async function scrollMinutesTranscriptToBottom\(force = false\): Promise<void> \{[\s\S]*?await nextTick\(\)[\s\S]*?el\.scrollTop = el\.scrollHeight/)
   const refreshBody = stage.slice(stage.indexOf('async function refreshMinutes'), stage.indexOf('async function toggleMinutesSummary'))

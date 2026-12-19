@@ -25,17 +25,19 @@ test('minutes panel is gated by current moderator and disappears on demotion', (
   assert.ok(stage.includes(':tile-polling-visible="hostMediaControlsVisible"'))
   assert.match(stage, /const hostMediaControlsVisible = computed\(\s*\(\) => props\.mode === 'desktop'/)
   for (const action of ['refreshMinutes', 'toggleMinutesSummary', 'openMinutesPanel']) {
-    const body = stage.slice(stage.indexOf(`function ${action}`), stage.indexOf('\n}', stage.indexOf(`function ${action}`)))
+    const body = stage.slice(stage.indexOf(`function ${action}(`), stage.indexOf('\n}', stage.indexOf(`function ${action}(`)))
     assert.ok(body.includes('minutesControlsVisible.value'), `${action} must require minutes visibility`)
   }
   assert.match(stage, /function toggleMinutesPanel\(\): void \{\s*if \(minutesPanelOpen\.value\) void closeMinutesPanel\(\)\s*else void openMinutesPanel\(\)/)
   assert.match(stage, /watch\(minutesControlsVisible, \(visible\) => \{[\s\S]*?if \(!visible\) void closeMinutesPanel\(\)/)
 })
 
-test('minutes panel exposes refresh, scoped font sizing and transcript status without the broadcast footer notice', () => {
-  for (const text of ['刷新纪要', '纪要字号', '转写内容仅供本场主持人查看', '会议期间仅向当前主持人展示']) {
+test('minutes panel exposes refresh and scoped font sizing without the redundant disclosure line', () => {
+  for (const text of ['刷新纪要', '纪要字号']) {
     assert.ok(stage.includes(text), `expected panel text: ${text}`)
   }
+  assert.ok(!stage.includes('meeting-minutes-panel__disclosure'))
+  assert.ok(!stage.includes('会议期间仅向当前主持人展示；转写内容仅供本场主持人查看。'))
   assert.ok(!stage.includes('我已向全体参会者说明'))
   assert.ok(!stage.includes('已向全体参会者广播云纪要与转写启用通知'))
 })
@@ -50,6 +52,44 @@ test('minutes panel shows service summary state and pause/resume actions', () =>
   assert.ok(stage.includes('不影响语音转写'))
   assert.ok(!stage.includes('总结调度'))
   assert.ok(!stage.includes('!minutesSummaryEnabled && !minutesDisclosureRecorded'))
+})
+
+test('minutes panel uses shared theme variables instead of hardcoded dark colors', () => {
+  const start = stage.indexOf('.meeting-minutes-panel {')
+  const panelCss = stage.slice(start, stage.indexOf('.meeting-stage--mobile-browser .meeting-minutes-panel'))
+  assert.ok(panelCss.includes('background: var(--panel-solid)'))
+  assert.ok(panelCss.includes('color: var(--text-hi)'))
+  assert.ok(panelCss.includes('border-bottom: 1px solid var(--line)'))
+  assert.ok(panelCss.includes('background: var(--bg-2)'))
+  assert.ok(!panelCss.includes('#141414'))
+  assert.ok(!panelCss.includes('--text-primary'))
+  assert.ok(!panelCss.includes('rgba(255,255,255'))
+})
+
+test('in-meeting summary card interleaves after covered segments, shows update time, and scrolls into view on toggle', () => {
+  assert.ok(stage.includes('aria-label="会中总结"'))
+  assert.ok(stage.includes('<h3>会中总结</h3>'))
+  assert.ok(!stage.includes('aria-label="会议纪要"'))
+  assert.ok(stage.includes('toggleMinutesSummaryCard'))
+  assert.ok(stage.includes('formattedMinutesSummaryTime'))
+  assert.ok(stage.includes('minutes.updatedAt'))
+  assert.ok(stage.includes('minutes.lastSegmentAt'))
+  assert.ok(stage.includes('{{ segment.speakerName || segment.speakerId }}'))
+  assert.ok(stage.indexOf('v-for="(segment, index) in summarizedSegments"') < stage.indexOf('ref="minutesSummaryCardEl"'))
+  assert.ok(stage.indexOf('ref="minutesSummaryCardEl"') < stage.indexOf('v-for="(segment, index) in pendingSegments"'))
+  const headerCss = stage.slice(stage.indexOf('.meeting-minutes-panel__summary-header {'))
+  assert.ok(!headerCss.slice(0, 400).includes('position: sticky'))
+  assert.match(stage, /\.meeting-minutes-panel__summary-card \{[^}]*border-radius: 8px;/)
+  assert.match(stage, /function toggleMinutesSummaryCard\(\): void \{[\s\S]*?card\.offsetTop - body\.offsetTop/)
+})
+
+test('minutes panel shrinks the Jitsi stage width instead of overflowing with a right margin', () => {
+  const override = stage.slice(stage.indexOf('@media (min-width: 581px)'))
+  const jitsiRule = override.slice(override.indexOf('.meeting-stage__jitsi'), override.indexOf('}', override.indexOf('.meeting-stage__jitsi')))
+  assert.ok(jitsiRule.includes('width: calc(100% - 315px)'), 'column flex item with width:100% needs an explicit narrower width, not margin-right')
+  assert.ok(!jitsiRule.includes('margin-right: 315px'))
+  assert.match(override, /\.meeting-stage--minutes-open[^{]*\.meeting-stage__polling \{ right: 315px; \}/)
+  assert.match(override, /\.meeting-stage--minutes-open[^{]*\.meeting-subject-banner \{ left: calc\(\(100% - 315px\) \/ 2\); max-width: calc\(100% - 315px - 32px\); \}/)
 })
 
 test('minutes scheduling toggle does not wait for or start Jitsi transcription', () => {

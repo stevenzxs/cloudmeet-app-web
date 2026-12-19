@@ -419,11 +419,35 @@ const canShowHostReclaim = computed(() => status.value === 'joined' && Boolean(j
 const participantMeetingBanners = ref<Record<string, MeetingBannerState>>({})
 const bannerPanelOpen = ref(false)
 const minutesPanelOpen = ref(false)
-const minutesSegments = ref<{ timestamp: string; text: string; speakerId: string | null }[]>([])
-const minutesTranscriptEl = ref<HTMLOListElement | null>(null)
+const minutesSegments = ref<{ timestamp: string; text: string; speakerId: string | null; speakerName?: string | null }[]>([])
+const minutesTranscriptEl = ref<HTMLElement | null>(null)
+const minutesSummaryCardEl = ref<HTMLElement | null>(null)
 const minutesFollowBottom = ref(true)
 const minutesSummaryText = ref('')
 const minutesSummaryTodos = ref<string[]>([])
+const minutesSummaryExpanded = ref(true)
+const minutesSummaryUpdatedAt = ref<string | null>(null)
+const minutesSummaryCoveredAt = ref<string | null>(null)
+const summarizedSegments = computed(() => {
+  const coveredAt = minutesSummaryCoveredAt.value
+  if (!coveredAt) return []
+  return minutesSegments.value.filter((segment) => segment.timestamp <= coveredAt)
+})
+const pendingSegments = computed(() => {
+  const coveredAt = minutesSummaryCoveredAt.value
+  if (!coveredAt) return minutesSegments.value
+  return minutesSegments.value.filter((segment) => segment.timestamp > coveredAt)
+})
+const hasMinutesSummary = computed(() => Boolean(
+  minutesSummaryText.value || minutesSummaryTodos.value.length || minutesSummaryEnabled.value
+    || minutesStatus.value === '纪要总结已暂停' || minutesStatus.value === '正在生成纪要'
+    || minutesStatus.value === '纪要生成失败，保留上次结果',
+))
+const formattedMinutesSummaryTime = computed(() => {
+  if (!minutesSummaryUpdatedAt.value || !minutesSummaryText.value) return ''
+  const time = new Date(minutesSummaryUpdatedAt.value)
+  return Number.isNaN(time.getTime()) ? '' : `更新于 ${time.toLocaleTimeString('zh-CN', { hour12: false })}`
+})
 const minutesLoading = ref(false)
 const minutesError = ref('')
 const minutesFontSize = ref(15)
@@ -589,6 +613,15 @@ function parseMinutesSummary(content: string): { summary: string; todos: string[
   return { summary: content, todos: [] }
 }
 
+function toggleMinutesSummaryCard(): void {
+  minutesSummaryExpanded.value = !minutesSummaryExpanded.value
+  void nextTick(() => {
+    const body = minutesTranscriptEl.value
+    const card = minutesSummaryCardEl.value
+    if (body && card) body.scrollTop = Math.max(0, card.offsetTop - body.offsetTop - 10)
+  })
+}
+
 function onMinutesTranscriptScroll(): void {
   const el = minutesTranscriptEl.value
   if (!el) return
@@ -657,6 +690,8 @@ async function refreshMinutes(silent = false): Promise<void> {
     void scrollMinutesTranscriptToBottom()
     minutesSummaryText.value = parsedSummary.summary
     minutesSummaryTodos.value = parsedSummary.todos
+    minutesSummaryUpdatedAt.value = parsedSummary.summary || parsedSummary.todos.length ? minutes.updatedAt : null
+    minutesSummaryCoveredAt.value = parsedSummary.summary || parsedSummary.todos.length ? minutes.lastSegmentAt : null
     minutesDisclosureRecorded.value = minutes.disclosedAt != null
     minutesSummaryEnabled.value = minutes.status !== 'PAUSED'
     minutesStatus.value = minutes.status === 'PAUSED' ? '纪要总结已暂停'
@@ -821,6 +856,11 @@ function toggleMinutesPanel(): void {
   if (minutesPanelOpen.value) void closeMinutesPanel()
   else void openMinutesPanel()
 }
+
+watch(minutesPanelOpen, async () => {
+  await nextTick()
+  scheduleJitsiWindowResizeRefresh(true)
+})
 let recordingPermissionGeneration = 0
 
 function canUseHostMediaControls(): boolean {
@@ -4267,6 +4307,7 @@ onBeforeUnmount(() => {
     :class="{
       'meeting-stage--fullscreen': fullscreen,
       'meeting-stage--toolbar-visible': fullscreen && fullscreenToolbarVisible,
+      'meeting-stage--minutes-open': minutesPanelOpen && minutesControlsVisible,
       'meeting-stage--mobile-browser': props.mobileBrowserJoin,
       'meeting-stage--android': androidEmbed,
       'meeting-light': androidEmbed || meetingTheme === 'light',
@@ -4529,26 +4570,42 @@ onBeforeUnmount(() => {
           <button type="button" title="关闭云纪要" aria-label="关闭云纪要" @click="closeMinutesPanel">×</button>
         </div>
       </header>
-      <p class="meeting-minutes-panel__disclosure">会议期间仅向当前主持人展示；转写内容仅供本场主持人查看。</p>
       <p v-if="minutesError" class="meeting-minutes-panel__message" role="alert">{{ minutesError }}</p>
       <button v-if="minutesTranscriptionStatus === 'error'" type="button" class="meeting-minutes-panel__retry" :disabled="minutesSummaryBusy" @click="retryMinutesTranscription">{{ minutesSummaryBusy ? '正在重试…' : '重试语音转写' }}</button>
       <div v-if="minutesLoading && !minutesSegments.length" class="meeting-minutes-panel__message" role="status">正在读取…</div>
-      <div v-else-if="!minutesSegments.length" class="meeting-minutes-panel__message">{{ minutesStatus }}</div>
-      <section v-if="minutesSummaryText || minutesSummaryTodos.length || minutesStatus === '纪要总结已暂停' || minutesStatus === '正在生成纪要' || minutesStatus === '纪要生成失败，保留上次结果'" class="meeting-minutes-panel__summary" :class="{ 'meeting-minutes-panel__summary--compact': minutesSegments.length }" :style="{ '--minutes-font-size': `${minutesFontSize}px` }" aria-label="会议纪要">
-        <h3>会议纪要</h3>
-        <p v-if="!minutesSummaryText">尚无已生成的纪要</p>
-        <p v-else>{{ minutesSummaryText }}</p>
-        <ul v-if="minutesSummaryTodos.length" class="meeting-minutes-panel__todos" aria-label="待办事项">
-          <li v-for="(todo, index) in minutesSummaryTodos" :key="`${index}-${todo}`">{{ todo }}</li>
-        </ul>
-      </section>
-      <ol v-if="minutesSegments.length" ref="minutesTranscriptEl" class="meeting-minutes-panel__transcript" :style="{ '--minutes-font-size': `${minutesFontSize}px` }" aria-label="转写内容" @scroll.passive="onMinutesTranscriptScroll">
-        <li v-for="(segment, index) in minutesSegments" :key="`${segment.timestamp}-${index}`">
-          <time>{{ new Date(segment.timestamp).toLocaleTimeString() }}</time>
-          <span v-if="segment.speakerId" class="meeting-minutes-panel__speaker">{{ segment.speakerId }}</span>
-          <span>{{ segment.text }}</span>
-        </li>
-      </ol>
+      <div v-else-if="!minutesSegments.length && !hasMinutesSummary" class="meeting-minutes-panel__message">{{ minutesStatus }}</div>
+      <div v-else ref="minutesTranscriptEl" class="meeting-minutes-panel__body" @scroll.passive="onMinutesTranscriptScroll">
+        <ol v-if="summarizedSegments.length" class="meeting-minutes-panel__transcript" :style="{ '--minutes-font-size': `${minutesFontSize}px` }" aria-label="已总结转写内容">
+          <li v-for="(segment, index) in summarizedSegments" :key="`${segment.timestamp}-${index}`">
+            <time>{{ new Date(segment.timestamp).toLocaleTimeString() }}</time>
+            <span v-if="segment.speakerName || segment.speakerId" class="meeting-minutes-panel__speaker">{{ segment.speakerName || segment.speakerId }}</span>
+            <span>{{ segment.text }}</span>
+          </li>
+        </ol>
+        <div v-if="hasMinutesSummary" ref="minutesSummaryCardEl" class="meeting-minutes-panel__summary-card">
+          <button type="button" class="meeting-minutes-panel__summary-header" :style="{ '--minutes-font-size': `${minutesFontSize}px` }" :aria-expanded="minutesSummaryExpanded" @click="toggleMinutesSummaryCard">
+            <span class="meeting-minutes-panel__summary-title">
+              <span class="meeting-minutes-panel__summary-caret" aria-hidden="true">{{ minutesSummaryExpanded ? '▾' : '▸' }}</span>
+              <h3>会中总结</h3>
+            </span>
+            <time v-if="formattedMinutesSummaryTime" class="meeting-minutes-panel__summary-time">{{ formattedMinutesSummaryTime }}</time>
+          </button>
+          <section v-show="minutesSummaryExpanded" class="meeting-minutes-panel__summary" :style="{ '--minutes-font-size': `${minutesFontSize}px` }" aria-label="会中总结">
+            <p v-if="!minutesSummaryText">尚无已生成的总结</p>
+            <p v-else>{{ minutesSummaryText }}</p>
+            <ul v-if="minutesSummaryTodos.length" class="meeting-minutes-panel__todos" aria-label="待办事项">
+              <li v-for="(todo, index) in minutesSummaryTodos" :key="`${index}-${todo}`">{{ todo }}</li>
+            </ul>
+          </section>
+        </div>
+        <ol v-if="pendingSegments.length" class="meeting-minutes-panel__transcript" :style="{ '--minutes-font-size': `${minutesFontSize}px` }" aria-label="转写内容">
+          <li v-for="(segment, index) in pendingSegments" :key="`${segment.timestamp}-${index}`">
+            <time>{{ new Date(segment.timestamp).toLocaleTimeString() }}</time>
+            <span v-if="segment.speakerName || segment.speakerId" class="meeting-minutes-panel__speaker">{{ segment.speakerName || segment.speakerId }}</span>
+            <span>{{ segment.text }}</span>
+          </li>
+        </ol>
+      </div>
       <footer class="meeting-minutes-panel__footer">
         <span>{{ minutesSummaryEnabled ? '纪要总结已开启' : '纪要总结已暂停' }}</span>
         <button type="button" :disabled="minutesSummaryBusy" :title="minutesSummaryEnabled ? '暂停纪要总结；不影响语音转写' : '继续纪要总结；不影响语音转写'" @click="toggleMinutesSummary">
@@ -4868,45 +4925,50 @@ onBeforeUnmount(() => {
 .meeting-minutes-panel {
   position: absolute;
   z-index: 30;
-  top: 16px;
-  right: 16px;
-  bottom: calc(var(--custom-toolbar-height) + 12px);
+  top: 0;
+  right: 0;
+  bottom: var(--custom-toolbar-height);
   display: flex;
   flex-direction: column;
-  width: min(390px, calc(100% - 32px));
+  width: min(315px, 100%);
   min-height: 180px;
   overflow: hidden;
-  color: var(--text-primary, #e8edf5);
-  background: var(--surface-1, rgba(18, 25, 36, .97));
-  border: 1px solid var(--border-subtle, rgba(255,255,255,.12));
-  border-radius: 12px;
-  box-shadow: 0 18px 48px rgba(0,0,0,.32);
+  color: var(--text-hi);
+  background: var(--panel-solid);
 }
 .meeting-minutes-panel__header,
 .meeting-minutes-panel__tools,
 .meeting-minutes-panel__footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.meeting-minutes-panel__header { padding: 14px 16px 10px; border-bottom: 1px solid var(--border-subtle, rgba(255,255,255,.1)); }
+.meeting-minutes-panel__header { padding: 14px 16px 10px; border-bottom: 1px solid var(--line); }
 .meeting-minutes-panel__header h2 { margin: 0; font-size: 16px; }
-.meeting-minutes-panel__status { display: block; margin-top: 4px; color: var(--text-low, #9aa6b7); font-size: 12px; }
+.meeting-minutes-panel__status { display: block; margin-top: 4px; color: var(--text-mid); font-size: 12px; }
 .meeting-minutes-panel__tools button,
 .meeting-minutes-panel__tools select,
-.meeting-minutes-panel__footer button { color: inherit; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.12); border-radius: 6px; padding: 5px 8px; }
-.meeting-minutes-panel__tools label { display: flex; align-items: center; gap: 5px; color: var(--text-low, #aab4c2); font-size: 12px; }
-.meeting-minutes-panel__disclosure { margin: 0; padding: 8px 16px; color: var(--text-low, #aab4c2); font-size: 12px; line-height: 1.5; }
-.meeting-minutes-panel__message { margin: auto; padding: 24px 16px; color: var(--text-low, #aab4c2); text-align: center; font-size: 13px; }
-.meeting-minutes-panel__transcript { flex: 1; overflow: auto; margin: 0; padding: 8px 16px 16px; list-style: none; }
-.meeting-minutes-panel__transcript li { display: flex; flex-wrap: wrap; gap: 5px 8px; padding: 9px 0; font-size: var(--minutes-font-size, 15px); line-height: 1.55; overflow-wrap: anywhere; border-bottom: 1px solid rgba(255,255,255,.07); }
-.meeting-minutes-panel__summary { flex: 1; overflow: auto; padding: 4px 16px 16px; font-size: var(--minutes-font-size, 15px); line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
-.meeting-minutes-panel__summary h3 { margin: 8px 0; font-size: 13px; color: var(--text-low, #aab4c2); }
+.meeting-minutes-panel__footer button { color: var(--text-hi); background: var(--bg-2); border: 1px solid var(--line-strong); border-radius: 6px; padding: 5px 8px; }
+.meeting-minutes-panel__tools label { display: flex; align-items: center; gap: 5px; color: var(--text-mid); font-size: 12px; }
+.meeting-minutes-panel__message { margin: auto; padding: 24px 16px; color: var(--text-mid); text-align: center; font-size: 13px; }
+.meeting-minutes-panel__body { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px 16px; }
+.meeting-minutes-panel__summary-card { margin-bottom: 8px; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel-solid); }
+.meeting-minutes-panel__summary { padding: 8px 12px; font-size: var(--minutes-font-size, 15px); line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
 .meeting-minutes-panel__summary p { margin: 0; }
-.meeting-minutes-panel__summary--compact { flex: 0 1 auto; max-height: 42%; border-bottom: 1px solid var(--border-subtle, rgba(255,255,255,.1)); }
+.meeting-minutes-panel__summary-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 8px 12px; color: var(--text-hi); background: var(--bg-2); border: 0; border-bottom: 1px solid var(--line); cursor: pointer; text-align: left; }
+.meeting-minutes-panel__summary-header[aria-expanded='false'] { border-bottom-color: transparent; }
+.meeting-minutes-panel__summary-title { display: inline-flex; align-items: center; gap: 6px; }
+.meeting-minutes-panel__summary-title h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text-hi); }
+.meeting-minutes-panel__summary-caret { color: var(--text-mid); font-size: 12px; }
+.meeting-minutes-panel__summary-time { color: var(--text-low); font-size: 11px; white-space: nowrap; }
 .meeting-minutes-panel__todos { margin: 6px 0 0; padding-left: 18px; }
+.meeting-minutes-panel__transcript { margin: 0; padding: 8px 16px 16px; list-style: none; }
+.meeting-minutes-panel__transcript li { display: flex; flex-wrap: wrap; gap: 5px 8px; padding: 9px 0; font-size: var(--minutes-font-size, 15px); line-height: 1.55; overflow-wrap: anywhere; border-bottom: 1px solid var(--line); }
 .meeting-minutes-panel__transcript time,
-.meeting-minutes-panel__speaker { color: var(--text-low, #9aa6b7); font-size: 11px; }
-.meeting-minutes-panel__footer { min-height: 44px; padding: 8px 14px; color: var(--text-low, #9aa6b7); font-size: 12px; border-top: 1px solid var(--border-subtle, rgba(255,255,255,.1)); }
+.meeting-minutes-panel__speaker { color: var(--text-low); font-size: 11px; }
+.meeting-minutes-panel__footer { min-height: 44px; padding: 8px 14px; color: var(--text-low); font-size: 12px; border-top: 1px solid var(--line); }
 .meeting-minutes-panel__footer button:disabled { opacity: .55; cursor: not-allowed; }
-.meeting-minutes-panel__retry { align-self: center; margin: 0 16px 12px; padding: 7px 12px; color: inherit; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18); border-radius: 6px; }
-.meeting-stage--mobile-browser .meeting-minutes-panel { top: 12px; right: 10px; bottom: calc(var(--custom-toolbar-height) + 8px); width: min(420px, calc(100% - 20px)); }
+.meeting-minutes-panel__retry { align-self: center; margin: 0 16px 12px; padding: 7px 12px; color: var(--text-hi); background: var(--bg-2); border: 1px solid var(--line-strong); border-radius: 6px; }
+.meeting-stage--mobile-browser .meeting-minutes-panel { top: 0; right: 0; bottom: var(--custom-toolbar-height); width: 100%; }
+@media (max-width: 580px) {
+  .meeting-minutes-panel { width: 100%; }
+}
 .meeting-stage--mobile-browser .meeting-stage__toolbar-slot {
   position: absolute;
   left: 0;
@@ -4933,6 +4995,11 @@ onBeforeUnmount(() => {
 /* 全屏工具栏浮动且隐藏时不占位，轮询层必须覆盖到底，避免露出底层 Jitsi 视频。 */
 .meeting-stage--fullscreen .meeting-stage__polling {
   bottom: 0;
+}
+@media (min-width: 581px) {
+  .meeting-stage--minutes-open:not(.meeting-stage--mobile-browser) .meeting-stage__jitsi { width: calc(100% - 315px); }
+  .meeting-stage--minutes-open:not(.meeting-stage--mobile-browser) .meeting-stage__polling { right: 315px; }
+  .meeting-stage--minutes-open:not(.meeting-stage--mobile-browser) .meeting-subject-banner { left: calc((100% - 315px) / 2); max-width: calc(100% - 315px - 32px); }
 }
 .polling-slot {
   position: relative;

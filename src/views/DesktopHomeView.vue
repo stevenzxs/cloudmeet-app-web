@@ -8,7 +8,7 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import MeetingEndedDialog from '../components/MeetingEndedDialog.vue'
 import { listScheduled, saveSession } from '../stores/meeting'
 import type { ScheduledMeeting } from '../stores/meeting'
-import { cancelScheduledMeeting, checkJoinMeeting, createInstantMeeting, deleteHistoryMeeting, fetchMeetingHistory, fetchScheduledMeetings, saveScheduledMeeting } from '../api/meetingApi'
+import { cancelScheduledMeeting, checkJoinMeeting, checkMeetingMinutesDownload, createInstantMeeting, deleteHistoryMeeting, downloadMeetingMinutes, fetchMeetingHistory, fetchScheduledMeetings, getMeetingMinutesDownloadUrl, saveScheduledMeeting } from '../api/meetingApi'
 import type { JoinMeetingCheckResult, MeetingHistoryItem } from '../api/meetingApi'
 import { generateHostKey } from '../utils/hostKey'
 import { PREJOIN_ENABLED, buildInviteText, formatMeetingId, sanitizeMeetingId } from '../utils/jitsi'
@@ -97,6 +97,9 @@ const agendaView = ref<'scheduled' | 'history'>('scheduled')
 const copiedRoom = ref('')
 const confirmTarget = ref<ScheduledMeeting | null>(null)
 const historyDeleteTarget = ref<MeetingHistoryItem | null>(null)
+const downloadingMinutesRoom = ref('')
+const historyActionError = ref('')
+const isAdmin = computed(() => auth.profile.value?.role === 'ADMIN')
 const meetingEndedNotice = ref<MeetingEndedNotice | null>(null)
 const quickInput = ref<HTMLInputElement | null>(null)
 let copyTimer: number | undefined
@@ -646,6 +649,54 @@ function deleteHistory(m: MeetingHistoryItem): void {
   historyDeleteTarget.value = m
 }
 
+function isMinutesManager(m: MeetingHistoryItem): boolean {
+  if (isAdmin.value) return true
+  const accountId = auth.profile.value?.id
+  return Boolean(m.creatorId && (getCreatorIds(currentUser.value).includes(m.creatorId) || m.creatorId === accountId))
+}
+
+function canDownloadMinutes(m: MeetingHistoryItem): boolean {
+  if (getHistoryStatus(m).tone !== 'ended') return false
+  return isMinutesManager(m) || Boolean(m.hostKey)
+}
+
+async function downloadHistoryMinutes(m: MeetingHistoryItem): Promise<void> {
+  if (downloadingMinutesRoom.value || !canDownloadMinutes(m)) return
+  historyActionError.value = ''
+  downloadingMinutesRoom.value = m.roomName
+  try {
+    if (isMinutesManager(m)) {
+      // 创建者/管理员凭登录会话走原生同源下载，避免 iframe 或桌面壳拦截 blob: 下载。
+      await checkMeetingMinutesDownload(m.roomName, m.hostKey || undefined)
+      const link = document.createElement('a')
+      link.href = getMeetingMinutesDownloadUrl(m.roomName)
+      link.download = `meeting-minutes-${m.roomName}.md`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      return
+    }
+    const blob = await downloadMeetingMinutes(m.roomName, m.hostKey)
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.rel = 'noopener'
+    link.download = `会议纪要-${(m.subject || m.roomName).replace(/[\\/:*?"<>|]/g, '_')}.md`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    // 下载管理器异步读取 Blob 流，需延迟释放 Object URL，避免同步 revoke 导致下载失败。
+    window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : ''
+    historyActionError.value = message.includes('仅会议主持人')
+      ? '仅会议创建者、主持人或平台管理员可下载该会议纪要'
+      : message || '下载会议纪要失败，请稍后重试'
+  } finally {
+    downloadingMinutesRoom.value = ''
+  }
+}
+
 async function doCancelScheduled(): Promise<void> {
   if (!confirmTarget.value) return
   try {
@@ -865,7 +916,12 @@ function getHistoryStatus(m: MeetingHistoryItem): { label: string; tone: 'live' 
           </article>
         </div>
 
-        <div v-else-if="agendaView === 'history' && historyMeetings.length" class="agenda-list history-list">
+        <template v-else-if="agendaView === 'history' && historyMeetings.length">
+          <p v-if="historyActionError" class="history-action-error" role="alert">
+            <span>{{ historyActionError }}</span>
+            <button type="button" aria-label="关闭提示" @click="historyActionError = ''">✕</button>
+          </p>
+          <div class="agenda-list history-list">
           <article v-for="m in historyMeetings" :key="m.id || m.roomName" class="agenda-item history-item">
             <div class="agenda-item__time">{{ formatHistoryTime(m) }}</div>
             <div class="agenda-item__body">
@@ -882,10 +938,19 @@ function getHistoryStatus(m: MeetingHistoryItem): { label: string; tone: 'live' 
               <button type="button" :disabled="!canEnterHistory(m)" @click="copyHistoryInvite(m)">
                 {{ copiedRoom === m.roomName ? '已复制' : '复制邀请' }}
               </button>
+              <button
+                type="button"
+                :disabled="!canDownloadMinutes(m) || downloadingMinutesRoom === m.roomName"
+                :title="getHistoryStatus(m).tone !== 'ended' ? '会议结束后可下载纪要' : canDownloadMinutes(m) ? '下载会后会议纪要' : '仅会议创建者、主持人或平台管理员可下载'"
+                @click="downloadHistoryMinutes(m)"
+              >
+                {{ downloadingMinutesRoom === m.roomName ? '下载中…' : '下载纪要' }}
+              </button>
               <button type="button" class="agenda-item__danger" @click="deleteHistory(m)">删除</button>
             </div>
           </article>
-        </div>
+          </div>
+        </template>
 
         <div v-else class="agenda-empty">
           <div class="agenda-empty__cup" aria-hidden="true">
@@ -1610,6 +1675,27 @@ function getHistoryStatus(m: MeetingHistoryItem): { label: string; tone: 'live' 
 
 .history-list {
   gap: 9px;
+}
+
+.history-action-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.history-action-error button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
 }
 
 .history-item__title {

@@ -197,6 +197,12 @@ function send<T>(config: AxiosRequestConfig): Promise<T> {
   return service.request(config) as unknown as Promise<T>
 }
 
+/** 拼接完整的 API 地址，供原生文件下载链接使用。 */
+export function buildApiUrl(path: string): string {
+  const base = service.defaults.baseURL ?? ''
+  return `${base}${path}`
+}
+
 /** GET 请求封装，统一承载查询参数和额外 axios 配置。 */
 export function get<T>(url: string, params?: Record<string, unknown>, config?: RequestOptions): Promise<T> {
   return send<T>({
@@ -220,6 +226,15 @@ export function post<T, D = unknown>(url: string, data?: D, config?: RequestOpti
 /** PUT request for binary uploads and other idempotent writes. */
 export function put<T, D = unknown>(url: string, data?: D, config?: RequestOptions): Promise<T> {
   return send<T>({ url, method: 'PUT', data, ...config })
+}
+
+/** HEAD 请求封装，用于下载前的轻量状态与权限预检。 */
+export function head<T>(url: string, config?: RequestOptions): Promise<T> {
+  return send<T>({
+    url,
+    method: 'HEAD',
+    ...config,
+  })
 }
 
 /** DELETE 请求封装，当前会议取消接口仍使用 RESTful 删除语义。 */
