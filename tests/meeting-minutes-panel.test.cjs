@@ -49,6 +49,14 @@ test('minutes panel is gated by current moderator and disappears on demotion', (
   assert.match(stage, /watch\(minutesControlsVisible, \(visible\) => \{[\s\S]*?if \(!visible\) void closeMinutesPanel\(\)/)
 })
 
+test('transcript rows render without horizontal divider borders', () => {
+  const ruleStart = stage.indexOf('.meeting-minutes-panel__transcript li {')
+  const rule = stage.slice(ruleStart, stage.indexOf('}', ruleStart))
+  assert.ok(ruleStart >= 0)
+  assert.ok(!rule.includes('border-bottom'), 'transcript rows should not draw horizontal divider lines')
+  assert.ok(!stage.includes('.meeting-minutes-panel__live li'))
+})
+
 test('minutes panel keeps scoped font sizing without the manual refresh or disclosure line', () => {
   assert.ok(stage.includes('纪要字号'))
   assert.ok(!stage.includes('刷新纪要'))
@@ -91,8 +99,8 @@ test('in-meeting summary card interleaves after covered segments, shows update t
   assert.ok(stage.includes('minutes.updatedAt'))
   assert.ok(stage.includes('minutes.lastSegmentAt'))
   assert.ok(stage.includes('{{ segment.speakerName || segment.speakerId }}'))
-  assert.ok(stage.indexOf('v-for="(segment, index) in summarizedSegments"') < stage.indexOf('ref="minutesSummaryCardEl"'))
-  assert.ok(stage.indexOf('ref="minutesSummaryCardEl"') < stage.indexOf('v-for="(segment, index) in pendingSegments"'))
+  assert.ok(stage.indexOf('v-for="(segment, index) in groupedSummarizedSegments"') < stage.indexOf('ref="minutesSummaryCardEl"'))
+  assert.ok(stage.indexOf('ref="minutesSummaryCardEl"') < stage.indexOf('v-for="(segment, index) in groupedPendingSegments"'))
   const headerCss = stage.slice(stage.indexOf('.meeting-minutes-panel__summary-header {'))
   assert.ok(!headerCss.slice(0, 400).includes('position: sticky'))
   assert.match(stage, /\.meeting-minutes-panel__summary-card \{[^}]*border-radius: 8px;/)

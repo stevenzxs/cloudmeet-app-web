@@ -100,7 +100,7 @@ test('parseMinutesSummary extracts structured summary and todos with plain-text 
   assert.deepEqual(parseMinutesSummary('旧版纯文本纪要'), { summary: '旧版纯文本纪要', todos: [] })
   assert.deepEqual(parseMinutesSummary(''), { summary: '', todos: [] })
   assert.match(stage, /minutesSummaryText\.value = parsedSummary\.summary/)
-  assert.match(stage, /<ol v-if="pendingSegments\.length"/)
+  assert.match(stage, /<ol v-if="groupedPendingSegments\.length"/)
 })
 
 test('participant disclosure names Bailian for both transcription and summary', () => {
