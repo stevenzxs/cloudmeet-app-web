@@ -1,4 +1,6 @@
-FROM node:24-alpine AS build
+# Static dist is architecture-independent: always compile on the native builder CPU
+# instead of emulating Node/Vite under QEMU for linux/arm64.
+FROM --platform=$BUILDPLATFORM node:24-alpine AS build
 
 WORKDIR /app
 COPY package*.json ./
