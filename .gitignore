@@ -26,3 +26,6 @@ dist-ssr
 *.gz
 /.superpowers
 /.playwright-mcp
+docs/design/images/1.png
+docs/design/images/2.png
+docs/design/admin-console-design.op

@@ -7,6 +7,13 @@ const root = join(__dirname, '..')
 const toolbar = readFileSync(join(root, 'src/components/CustomToolbar.vue'), 'utf8')
 const stage = readFileSync(join(root, 'src/components/MeetingStage.vue'), 'utf8')
 
+test('meeting stage preloads external_api.js in parallel with host token and avoids heavy CJK webfont', () => {
+  const main = readFileSync(join(root, 'src/main.ts'), 'utf8')
+  assert.ok(!main.includes('@fontsource-variable/noto-sans-sc'))
+  assert.ok(stage.includes('if (!needsJoin.value) void loadExternalApi().catch(() => undefined)'))
+  assert.ok(stage.indexOf('void loadExternalApi()') < stage.indexOf('void acquireHostToken()'))
+})
+
 test('minutes toolbar button highlights while panel is open and panel opens immediately without busy gate', () => {
   assert.ok(stage.includes(':minutes-open="minutesPanelOpen && minutesControlsVisible"'))
   assert.ok(toolbar.includes('minutesOpen?: boolean'))

@@ -1,7 +1,6 @@
 import './webview-compat.js';
 import './android-credential-probe.js';
 import { createApp } from 'vue';
-import '@fontsource-variable/noto-sans-sc';
 import '@fontsource/sora/400.css';
 import '@fontsource/sora/600.css';
 import '@fontsource/sora/700.css';
